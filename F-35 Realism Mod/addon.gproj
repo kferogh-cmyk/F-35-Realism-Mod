@@ -1,0 +1,22 @@
+GameProject {
+ ID "F35RealismMod"
+ GUID "6B3B3C924F396A07"
+ TITLE "F-35 Realism Mod"
+ Dependencies {
+  "58D0FB3206B6F859" "6F35B2C0C0F35B01" "6892AB0669DF29AA" "6A48B5AFEAF2488C" "6A48B52029EA0F9A" "696EABC620F5193C" "8DAB76C8038C74B6" "6A3B3046377F6809"
+ }
+ Configurations {
+  GameProjectConfig PC {
+  }
+  GameProjectConfig XBOX_ONE {
+  }
+  GameProjectConfig XBOX_SERIES {
+  }
+  GameProjectConfig PS4 {
+  }
+  GameProjectConfig PS5 {
+  }
+  GameProjectConfig HEADLESS {
+  }
+ }
+}

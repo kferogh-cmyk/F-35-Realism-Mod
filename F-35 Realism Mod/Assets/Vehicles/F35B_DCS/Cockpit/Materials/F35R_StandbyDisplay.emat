@@ -1,0 +1,7 @@
+MatPBRBasic {
+ BCRMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Standby_BCR.edds"
+ EmissiveMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Standby_E.edds"
+ Emissive 0.85 0.98 0.90 1
+ EmissiveLV 2.2
+ SurfaceProperties "{CE9253778DD8FBDE}Common/Materials/Game/glass.gamemat"
+}

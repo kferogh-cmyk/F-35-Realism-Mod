@@ -1,0 +1,9 @@
+MatPBRBasic {
+ BCRMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Placards_BCR.edds"
+ NMOMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Placards_NMO.edds"
+ EmissiveMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Placards_E.edds"
+ Emissive 1 1 1 1
+ EmissiveLV 1.6
+ CastShadow 0
+ SurfaceProperties "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+}

@@ -1,0 +1,14 @@
+MatPBRBasicGlass {
+ Color 0.14 0.22 0.24 1
+ BCRMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_PCD_Glass_BCR.edds"
+ ZWrite 0
+ Cull back
+ Sort translucent
+ CastShadow 0
+ ReceiveShadow 1
+ SurfaceProperties "{3DC7C8A918E3F4A5}Common/Materials/Game/glass.gamemat"
+ AlphaTest 0.001
+ AlphaMul 0.18
+ BlendMode AlphaBlend
+ RoughnessScale 0.08
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "edit", "resource": "/home/goth/Documents/ArmA Reforger KAT medical recreation attempt/**", "effect": "deny" }
+  ],
+  "mcp": {
+    "servers": {
+      "blender": {
+        "type": "local",
+        "command": ["uvx", "mcp-for-blender"],
+        "environment": {
+          "BLENDER_HOST": "localhost",
+          "BLENDER_PORT": "9876"
+        },
+        // Set true for Session 1 (Flight Model + UI), false for Session 2 (Blender Cockpit)
+        "disabled": true
+      }
+    }
+  }
+}

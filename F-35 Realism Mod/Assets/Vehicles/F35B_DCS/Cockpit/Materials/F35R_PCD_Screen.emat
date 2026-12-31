@@ -1,0 +1,9 @@
+MatPBRBasic {
+ Color 1 1 1 1
+ Emissive 1 1 1 1
+ EmissiveLV 2.8
+ ApplyAlbedoToEmissive 1
+ SurfaceProperties "{7898C33735EFBBB0}Common/Materials/Game/Core/default.gamemat"
+ BCRMap "$rendertarget"
+ EmissiveMap "$rendertarget"
+}

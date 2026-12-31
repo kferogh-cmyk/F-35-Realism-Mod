@@ -1,0 +1,29 @@
+Vehicle : "{6DF6451D806DFCCD}Prefabs/Vehicles/COC_F35B/COC_F35B_Base.et" {
+ ID "6B3B3C924F39EF00"
+ components {
+  SCR_EditableVehicleComponent "{50DEB7C26B5EB312}" {
+   m_UIInfo SCR_EditableVehicleUIInfo "{5298E609432D192D}" {
+    Name "F-35B Lightning II (Clean-Room EFM)"
+    Description "Clean-room Heatblur-fidelity External Flight Model: ISA 0-20km, hybrid 10-panel RSS aerodynamics, F135-PW-600 + full STOVL Lift Fan / 3BSM / roll posts, dynamic CG/inertia tensor, polytropic oleo-pneumatic gear, dual-hydraulic actuators, CTOL/STOVL FBW CLAWs, and owner-authoritative MP sync."
+    Icon "{BFBA42C85CB25019}UI/Textures/Editor/EditableEntities/Vehicles/EditableEntity_Vehicle_Helicopter.edds"
+    m_Image "{6E08B75844963F4E}UI/Textures/COC_F35B/Thumbs/COC_F35_Thumb_Jet.edds"
+    m_aAuthoredLabels + {
+     CONTENT_MODDED ENTITYTYPE_VEHICLE VEHICLE_HELICOPTER ENTITYTYPE_COC_F35
+    }
+   }
+  }
+  COC_F35_FlightComponent "{6895A40F590EDA59}" {
+   Enabled 0
+  }
+  F35EFM_ControllerComponent "{6B3B3C924F39EF01}" {
+   m_bStartEngineRunning 1
+   m_fInitialFuelKg 4200
+   m_fTurbulenceIntensity 0.0
+  }
+  F35EFM_AnimationBridgeComponent "{6B3B3C924F39EF02}" {
+  }
+  F35EFM_ReplicationComponent "{6B3B3C924F39EF03}" {
+   m_fSendIntervalS 0.05
+  }
+ }
+}
