@@ -1,0 +1,286 @@
+FrameWidgetClass {
+ Name "HMDS_Root"
+ Slot FrameWidgetSlot "{6B3B3C9200AD4001}" {
+  Anchor 0 0 1 1
+  OffsetLeft 0
+  OffsetTop 0
+  OffsetRight 0
+  OffsetBottom 0
+ }
+ IgnoreCursor 1
+ {
+  CanvasWidgetClass {
+   Name "HMDS_Canvas"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4002}" {
+    Anchor 0 0 1 1
+    OffsetLeft 0
+    OffsetTop 0
+    OffsetRight 0
+    OffsetBottom 0
+   }
+   IgnoreCursor 1
+  }
+  FrameWidgetClass {
+   Name "HMDS_SpeedBox"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4003}" {
+    Anchor 0.28 0.44 0.28 0.44
+    OffsetLeft -64
+    OffsetTop -28
+    OffsetRight 64
+    OffsetBottom 28
+   }
+   IgnoreCursor 1
+   {
+    TextWidgetClass {
+     Name "HMDS_CasValue"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4004}" {
+      Anchor 0 0 1 0.62
+     }
+     Text "000"
+     "Font Size" 28
+     Color 0.22 0.96 0.48 0.95
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "HMDS_MachValue"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4005}" {
+      Anchor 0 0.62 1 1
+     }
+     Text "M 0.00"
+     "Font Size" 16
+     Color 0.22 0.96 0.48 0.88
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+   }
+  }
+  FrameWidgetClass {
+   Name "HMDS_AltBox"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4006}" {
+    Anchor 0.72 0.44 0.72 0.44
+    OffsetLeft -72
+    OffsetTop -28
+    OffsetRight 72
+    OffsetBottom 46
+   }
+   IgnoreCursor 1
+   {
+    TextWidgetClass {
+     Name "HMDS_BaroAltValue"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4007}" {
+      Anchor 0 0 1 0.46
+     }
+     Text "0000"
+     "Font Size" 26
+     Color 0.22 0.96 0.48 0.95
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "HMDS_RadAltValue"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4008}" {
+      Anchor 0 0.46 1 0.74
+     }
+     Text "R 0"
+     "Font Size" 15
+     Color 0.28 0.92 0.62 0.90
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "HMDS_VviValue"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4009}" {
+      Anchor 0 0.74 1 1
+     }
+     Text "VV 0"
+     "Font Size" 14
+     Color 0.28 0.92 0.62 0.85
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+   }
+  }
+  TextWidgetClass {
+   Name "HMDS_HeadingValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD400A}" {
+    Anchor 0.5 0.14 0.5 0.14
+    OffsetLeft -56
+    OffsetTop -16
+    OffsetRight 56
+    OffsetBottom 16
+   }
+   IgnoreCursor 1
+   Text "000"
+   "Font Size" 22
+   Color 0.22 0.96 0.48 0.95
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  TextWidgetClass {
+   Name "HMDS_AlphaValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD400B}" {
+    Anchor 0.28 0.58 0.28 0.58
+    OffsetLeft -64
+    OffsetTop -12
+    OffsetRight 64
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Text "AOA 0.0"
+   "Font Size" 16
+   Color 0.22 0.96 0.48 0.92
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  TextWidgetClass {
+   Name "HMDS_GLoadValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD400C}" {
+    Anchor 0.28 0.62 0.28 0.62
+    OffsetLeft -64
+    OffsetTop -12
+    OffsetRight 64
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Text "1.0 G"
+   "Font Size" 16
+   Color 0.22 0.96 0.48 0.92
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  TextWidgetClass {
+   Name "HMDS_ModeFlapValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD400D}" {
+    Anchor 0.28 0.68 0.28 0.68
+    OffsetLeft -86
+    OffsetTop -12
+    OffsetRight 86
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Text "CTOL NORM"
+   "Font Size" 15
+   Color 0.28 0.92 0.62 0.90
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  TextWidgetClass {
+   Name "HMDS_GearHookValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD400E}" {
+    Anchor 0.72 0.62 0.72 0.62
+    OffsetLeft -88
+    OffsetTop -12
+    OffsetRight 88
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Text "GEAR DN"
+   "Font Size" 15
+   Color 0.22 0.96 0.48 0.92
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  TextWidgetClass {
+   Name "HMDS_StovlCueValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD400F}" {
+    Anchor 0.72 0.68 0.72 0.68
+    OffsetLeft -96
+    OffsetTop -12
+    OffsetRight 96
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Text "NOZ 0  FAN OFF"
+   "Font Size" 15
+   Color 0.24 0.88 1 0.92
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  TextWidgetClass {
+   Name "HMDS_WeaponArmValue"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4010}" {
+    Anchor 0.28 0.73 0.28 0.73
+    OffsetLeft -88
+    OffsetTop -12
+    OffsetRight 88
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Text "SAFE"
+   "Font Size" 15
+   Color 0.22 0.96 0.48 0.90
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  PanelWidgetClass {
+   Name "HMDS_MasterAlertBanner"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4011}" {
+    Anchor 0.5 0.22 0.5 0.22
+    OffsetLeft -150
+    OffsetTop -18
+    OffsetRight 150
+    OffsetBottom 18
+   }
+   IgnoreCursor 1
+   Visible 0
+   Color 0.85 0.14 0.10 0.85
+   {
+    TextWidgetClass {
+     Name "HMDS_MasterAlertText"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4012}" {
+      Anchor 0 0 1 1
+     }
+     Text "MASTER CAUTION"
+     "Font Size" 18
+     Color 1 0.98 0.92 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+   }
+  }
+  TextWidgetClass {
+   Name "HMDS_CursorModeBadge"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4013}" {
+    Anchor 0.5 0.04 0.5 0.04
+    OffsetLeft -160
+    OffsetTop -12
+    OffsetRight 160
+    OffsetBottom 12
+   }
+   IgnoreCursor 1
+   Visible 0
+   Text "ALT+C CURSOR ACTIVE  |  LMB CLICK  |  ALT+P PCD"
+   "Font Size" 14
+   Color 0.24 0.92 1 0.96
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+  }
+  PanelWidgetClass {
+   Name "HMDS_TooltipBox"
+   Slot FrameWidgetSlot "{6B3B3C9200AD4014}" {
+    Anchor 0.5 0.88 0.5 0.88
+    OffsetLeft -190
+    OffsetTop -18
+    OffsetRight 190
+    OffsetBottom 18
+   }
+   IgnoreCursor 1
+   Visible 0
+   Color 0.03 0.07 0.10 0.88
+   {
+    TextWidgetClass {
+     Name "HMDS_TooltipText"
+     Slot FrameWidgetSlot "{6B3B3C9200AD4015}" {
+      Anchor 0 0 1 1
+     }
+     Text ""
+     "Font Size" 15
+     Color 0.24 0.94 1 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+   }
+  }
+ }
+}

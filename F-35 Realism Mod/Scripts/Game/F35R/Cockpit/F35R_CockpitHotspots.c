@@ -13,21 +13,21 @@ class F35R_CockpitHotspots
 	static const int ACT_PCD = 5;
 	static const int ACT_ROTARY = 6;
 
-	static const vector PCD_TL = "-0.2713 2.9753 6.7853";
-	static const vector PCD_TR = "0.2713 2.9753 6.7853";
-	static const vector PCD_BR = "0.2713 2.7600 6.7589";
-	static const vector PCD_BL = "-0.2713 2.7600 6.7589";
+	static const vector PCD_TL = "-0.2710 2.9734 6.7850";
+	static const vector PCD_TR = "0.2680 2.9764 6.7850";
+	static const vector PCD_BR = "0.2780 2.7604 6.7590";
+	static const vector PCD_BL = "-0.2790 2.7604 6.7590";
 
 	static const int COUNT = 23;
 	static const int ID_SW_BATT = 0;
 	static const int ID_SW_IPP = 1;
 	static const int ID_SW_ENG = 2;
 	static const int ID_SW_CANOPY = 3;
-	static const int ID_SW_LADDER = 4;
+	static const int ID_SW_PARKBRAKE = 4;
 	static const int ID_SW_LIGHTS = 5;
 	static const int ID_SW_MASTER_ARM = 6;
-	static const int ID_SW_GEAR = 7;
-	static const int ID_SW_STOVL = 8;
+	static const int ID_SW_STOVL = 7;
+	static const int ID_SW_GEAR = 8;
 	static const int ID_SW_GEN_AUX = 9;
 	static const int ID_SW_HYD_ISOL = 10;
 	static const int ID_SW_ECS_OBOGS = 11;
@@ -43,40 +43,40 @@ class F35R_CockpitHotspots
 	static const int ID_ROT_LASER = 21;
 	static const int ID_HANDLE_EJECT = 22;
 
-	static const vector POS_SW_BATT = "-0.4100 2.6324 6.6158";	// BATTERY
-	static const float RAD_SW_BATT = 0.0140;
-	static const vector POS_SW_IPP = "-0.3800 2.6324 6.6158";	// IPP START
-	static const float RAD_SW_IPP = 0.0140;
-	static const vector POS_SW_ENG = "-0.3500 2.6324 6.6158";	// ENGINE START / GEN
-	static const float RAD_SW_ENG = 0.0140;
-	static const vector POS_SW_CANOPY = "-0.3200 2.6324 6.6158";	// CANOPY
-	static const float RAD_SW_CANOPY = 0.0140;
-	static const vector POS_SW_LADDER = "-0.4100 2.5713 6.6051";	// LADDER / EJECTION SAFE
-	static const float RAD_SW_LADDER = 0.0140;
-	static const vector POS_SW_LIGHTS = "-0.3800 2.5713 6.6051";	// EXTERIOR LIGHTS
-	static const float RAD_SW_LIGHTS = 0.0140;
-	static const vector POS_SW_MASTER_ARM = "-0.3500 2.5713 6.6051";	// MASTER ARM
-	static const float RAD_SW_MASTER_ARM = 0.0140;
-	static const vector POS_SW_GEAR = "-0.3200 2.5713 6.6051";	// LANDING GEAR
-	static const float RAD_SW_GEAR = 0.0160;
-	static const vector POS_SW_STOVL = "-0.2950 2.5480 6.5400";	// STOVL CONVERSION
-	static const float RAD_SW_STOVL = 0.0200;
-	static const vector POS_SW_GEN_AUX = "0.3200 2.6324 6.6158";	// GEN / AUX
-	static const float RAD_SW_GEN_AUX = 0.0140;
+	static const vector POS_SW_BATT = "-0.4200 2.6337 6.6088";	// BATTERY
+	static const float RAD_SW_BATT = 0.0150;
+	static const vector POS_SW_IPP = "-0.3900 2.6337 6.6088";	// IPP START
+	static const float RAD_SW_IPP = 0.0150;
+	static const vector POS_SW_ENG = "-0.3600 2.6337 6.6088";	// ENGINE START/STOP
+	static const float RAD_SW_ENG = 0.0160;
+	static const vector POS_SW_CANOPY = "-0.3300 2.6337 6.6088";	// CANOPY
+	static const float RAD_SW_CANOPY = 0.0150;
+	static const vector POS_SW_PARKBRAKE = "-0.4200 2.5864 6.6005";	// PARKING BRAKE
+	static const float RAD_SW_PARKBRAKE = 0.0150;
+	static const vector POS_SW_LIGHTS = "-0.3900 2.5864 6.6005";	// EXTERIOR LIGHTS
+	static const float RAD_SW_LIGHTS = 0.0150;
+	static const vector POS_SW_MASTER_ARM = "-0.3600 2.5864 6.6005";	// MASTER ARM
+	static const float RAD_SW_MASTER_ARM = 0.0160;
+	static const vector POS_SW_STOVL = "-0.3300 2.5864 6.6005";	// STOVL CONVERSION
+	static const float RAD_SW_STOVL = 0.0160;
+	static const vector POS_SW_GEAR = "-0.2580 2.6492 6.6404";	// LANDING GEAR LEVER
+	static const float RAD_SW_GEAR = 0.0240;
+	static const vector POS_SW_GEN_AUX = "0.3200 2.6324 6.6158";	// GEN AUTO
+	static const float RAD_SW_GEN_AUX = 0.0150;
 	static const vector POS_SW_HYD_ISOL = "0.3500 2.6324 6.6158";	// HYD B ISOL
-	static const float RAD_SW_HYD_ISOL = 0.0140;
+	static const float RAD_SW_HYD_ISOL = 0.0150;
 	static const vector POS_SW_ECS_OBOGS = "0.3800 2.6324 6.6158";	// ECS / OBOGS
-	static const float RAD_SW_ECS_OBOGS = 0.0140;
+	static const float RAD_SW_ECS_OBOGS = 0.0150;
 	static const vector POS_SW_FUEL_DUMP = "0.4100 2.6324 6.6158";	// FUEL DUMP (GUARD)
 	static const float RAD_SW_FUEL_DUMP = 0.0160;
 	static const vector POS_SW_RADAR = "0.3200 2.5713 6.6051";	// RADAR AESA
-	static const float RAD_SW_RADAR = 0.0140;
+	static const float RAD_SW_RADAR = 0.0150;
 	static const vector POS_SW_EOTS = "0.3500 2.5713 6.6051";	// EOTS FLIR
-	static const float RAD_SW_EOTS = 0.0140;
+	static const float RAD_SW_EOTS = 0.0150;
 	static const vector POS_SW_RWR = "0.3800 2.5713 6.6051";	// RWR / EW
-	static const float RAD_SW_RWR = 0.0140;
+	static const float RAD_SW_RWR = 0.0150;
 	static const vector POS_SW_CAUT_ACK = "0.4100 2.5713 6.6051";	// MASTER CAUTION ACK
-	static const float RAD_SW_CAUT_ACK = 0.0140;
+	static const float RAD_SW_CAUT_ACK = 0.0150;
 	static const vector POS_ROT_PCD_BRT = "-0.2950 2.6620 6.6000";	// PCD BRIGHTNESS
 	static const float RAD_ROT_PCD_BRT = 0.0200;
 	static const vector POS_ROT_PANEL_BRT = "0.2950 2.6620 6.6000";	// PANEL BACKLIGHT
@@ -132,8 +132,8 @@ class F35R_CockpitHotspots
 			case 4: return 16;
 			case 5: return 1048576;
 			case 6: return 32;
-			case 7: return 2;
-			case 8: return 4096;
+			case 7: return 4096;
+			case 8: return 2;
 			case 17: return 1;
 			case 18: return 2;
 			case 19: return 3;
@@ -167,11 +167,11 @@ class F35R_CockpitHotspots
 			case 1: return POS_SW_IPP;
 			case 2: return POS_SW_ENG;
 			case 3: return POS_SW_CANOPY;
-			case 4: return POS_SW_LADDER;
+			case 4: return POS_SW_PARKBRAKE;
 			case 5: return POS_SW_LIGHTS;
 			case 6: return POS_SW_MASTER_ARM;
-			case 7: return POS_SW_GEAR;
-			case 8: return POS_SW_STOVL;
+			case 7: return POS_SW_STOVL;
+			case 8: return POS_SW_GEAR;
 			case 9: return POS_SW_GEN_AUX;
 			case 10: return POS_SW_HYD_ISOL;
 			case 11: return POS_SW_ECS_OBOGS;
@@ -198,11 +198,11 @@ class F35R_CockpitHotspots
 			case 1: return RAD_SW_IPP;
 			case 2: return RAD_SW_ENG;
 			case 3: return RAD_SW_CANOPY;
-			case 4: return RAD_SW_LADDER;
+			case 4: return RAD_SW_PARKBRAKE;
 			case 5: return RAD_SW_LIGHTS;
 			case 6: return RAD_SW_MASTER_ARM;
-			case 7: return RAD_SW_GEAR;
-			case 8: return RAD_SW_STOVL;
+			case 7: return RAD_SW_STOVL;
+			case 8: return RAD_SW_GEAR;
 			case 9: return RAD_SW_GEN_AUX;
 			case 10: return RAD_SW_HYD_ISOL;
 			case 11: return RAD_SW_ECS_OBOGS;
@@ -227,14 +227,14 @@ class F35R_CockpitHotspots
 		{
 			case 0: return "BATTERY";
 			case 1: return "IPP START";
-			case 2: return "ENGINE START / GEN";
+			case 2: return "ENGINE START/STOP";
 			case 3: return "CANOPY";
-			case 4: return "LADDER / EJECTION SAFE";
+			case 4: return "PARKING BRAKE";
 			case 5: return "EXTERIOR LIGHTS";
 			case 6: return "MASTER ARM";
-			case 7: return "LANDING GEAR";
-			case 8: return "STOVL CONVERSION";
-			case 9: return "GEN / AUX";
+			case 7: return "STOVL CONVERSION";
+			case 8: return "LANDING GEAR LEVER";
+			case 9: return "GEN AUTO";
 			case 10: return "HYD B ISOL";
 			case 11: return "ECS / OBOGS";
 			case 12: return "FUEL DUMP (GUARD)";

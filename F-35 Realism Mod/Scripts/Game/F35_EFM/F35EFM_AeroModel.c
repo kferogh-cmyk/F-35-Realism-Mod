@@ -41,9 +41,13 @@ class F35EFM_AeroModel
 	static const int P_LERX = 8;
 	static const int P_FUSE = 9;
 
+	static const float L_TAIL = 4.10;     // Wing-to-tail downwash transport distance (m)
+
 	ref F35EFM_AeroTables m_Tables;
 	protected ref array<ref F35EFM_AeroPanel> m_aPanels;
 	protected float m_fBuffetPhase;
+	protected float m_fAlphaWingLagRad;
+	protected bool m_bDownwashInit;
 
 	// Last evaluated telemetry outputs
 	float m_fLastCL;
@@ -58,7 +62,15 @@ class F35EFM_AeroModel
 	{
 		m_Tables = new F35EFM_AeroTables();
 		m_aPanels = new array<ref F35EFM_AeroPanel>();
+		Reset();
+		BuildPanels();
+	}
+
+	void Reset()
+	{
 		m_fBuffetPhase = 0.0;
+		m_fAlphaWingLagRad = 0.0;
+		m_bDownwashInit = false;
 		m_fLastCL = 0.0;
 		m_fLastCD = 0.0;
 		m_fLastCm = 0.0;
@@ -66,8 +78,6 @@ class F35EFM_AeroModel
 		m_fLastWingFlex01 = 0.0;
 		m_fLastVapor01 = 0.0;
 		m_vLastCameraShake = vector.Zero;
-
-		BuildPanels();
 	}
 
 	protected void BuildPanels()
@@ -106,8 +116,7 @@ class F35EFM_AeroModel
 		F35EFM_AirdataState air,
 		F35EFM_ActuatorState act,
 		F35EFM_DamageState dmg,
-		vector cgLocal,
-		float externalStoreCD,
+		F35EFM_MassBalance mass,
 		float gearAnim01,
 		float dt,
 		out vector outForceBody,
@@ -118,6 +127,7 @@ class F35EFM_AeroModel
 		ApplyDamageState(dmg);
 		m_fBuffetPhase += dt;
 
+		vector cgLocal = mass.m_vCgLocal;
 		float v = F35EFM_Math.Max(air.m_fTAS, 0.0);
 		float q = air.m_fQbarPa;
 		if (v < 1.0 || q < 0.5)
@@ -125,6 +135,8 @@ class F35EFM_AeroModel
 			outForceBody = vector.Zero;
 			outTorqueBody = vector.Zero;
 			outBuffetTorqueBody = vector.Zero;
+			m_fAlphaWingLagRad = air.m_fAlphaRad;
+			m_bDownwashInit = true;
 			m_fLastCL = 0.0;
 			m_fLastCD = 0.0;
 			m_fLastCm = 0.0;
@@ -142,6 +154,21 @@ class F35EFM_AeroModel
 		float bSpan = F35EFM_AeroTables.B_SPAN;
 		float cBar = F35EFM_AeroTables.C_BAR;
 
+		// 1st-order wing-to-tail downwash transport lag (tau = l_tail / max(V_tas, 15.0))
+		float tauDw = L_TAIL / F35EFM_Math.Max(v, 15.0);
+		if (!m_bDownwashInit)
+		{
+			m_fAlphaWingLagRad = air.m_fAlphaRad;
+			m_bDownwashInit = true;
+		}
+		else
+		{
+			float dwAlpha = F35EFM_Math.Clamp01(dt / (tauDw + dt));
+			m_fAlphaWingLagRad = m_fAlphaWingLagRad + (air.m_fAlphaRad - m_fAlphaWingLagRad) * dwAlpha;
+		}
+		float dEpsDa = 0.38 * (1.0 - 0.55 * F35EFM_Math.SmoothStep(28.0, 55.0, F35EFM_Math.Abs(aDeg)));
+		float deltaAlphaDownwash = dEpsDa * (air.m_fAlphaRad - m_fAlphaWingLagRad);
+
 		// High-q aeroelastic control effectiveness roll-off
 		float ctrlEff = m_Tables.m_CtrlEffQ.Sample(q, mach);
 
@@ -153,20 +180,14 @@ class F35EFM_AeroModel
 		float xacShift = m_Tables.m_XacShiftM.Sample(mach);
 
 		// Ground effect (Wieselsberger induced-drag reduction & lift increase within ~1 wingspan)
-		float hRatio = F35EFM_Math.Clamp(air.m_fAltitudeAGL / bSpan, 0.08, 2.5);
 		float geFactor = 0.0;
 		if (air.m_fAltitudeAGL < bSpan * 1.1)
-			geFactor = F35EFM_Math.Clamp01(1.0 - F35EFM_Math.SmoothStep(0.10, 1.05, hRatio));
-		float clGE = 1.0 + 0.14 * geFactor;
-		float cdGE = 1.0 - 0.28 * geFactor;
+			geFactor = F35EFM_Math.Clamp01(1.0 - F35EFM_Math.SmoothStep(0.10, 1.05, F35EFM_Math.Clamp(air.m_fAltitudeAGL / bSpan, 0.08, 2.5)));
 
 		// Control surface averages (radians)
 		float tailSym = 0.5 * (act.m_fTaileronLRad + act.m_fTaileronRRad);     // + = trailing edge down (nose down)
-		float tailDiff = 0.5 * (act.m_fTaileronRRad - act.m_fTaileronLRad);    // + = right TE down -> rolls left (neg L)
 		float flapSym = 0.5 * (act.m_fFlaperonLRad + act.m_fFlaperonRRad);     // + = TE down (+lift)
-		float flapDiff = 0.5 * (act.m_fFlaperonRRad - act.m_fFlaperonLRad);    // + = right TE down -> rolls left (neg L)
 		float rudSym = 0.5 * (act.m_fRudderLRad + act.m_fRudderRRad);          // + = TE left (nose right)
-		float lefAvgDeg = 0.5 * (act.m_fLEFLRad + act.m_fLEFRRad) * F35EFM_Math.RAD2DEG;
 
 		// Wing health asymmetry affects total lift & drag
 		float wingL = 0.5 * (m_aPanels[P_WING_L_IN].m_fHealth + m_aPanels[P_WING_L_OUT].m_fHealth);
@@ -176,58 +197,134 @@ class F35EFM_AeroModel
 		float finSymHealth = 0.5 * (m_aPanels[P_FIN_L].m_fHealth + m_aPanels[P_FIN_R].m_fHealth);
 
 		// LEF improves lift slightly and reduces separation drag at high AoA
-		float lefBenefit = F35EFM_Math.Clamp01(lefAvgDeg / 28.0);
-		float clTotal = (clBase + clVortex + 0.36 * flapSym * ctrlEff + 0.24 * tailSym * ctrlEff + 0.08 * lefBenefit) * clGE * wingSymHealth;
+		float lefBenefit = F35EFM_Math.Clamp01((0.5 * (act.m_fLEFLRad + act.m_fLEFRRad) * F35EFM_Math.RAD2DEG) / 28.0);
+		float clTotal = (clBase + clVortex + 0.36 * flapSym * ctrlEff + 0.24 * tailSym * ctrlEff + 0.08 * lefBenefit) * (1.0 + 0.14 * geFactor) * wingSymHealth;
 
-		// Induced + parasitic + speedbrake + gear + external stores + damage drag
-		float cdCtrl = 0.018 * (tailSym * tailSym) + 0.025 * F35EFM_Math.Abs(flapSym);
-		float cdGear = 0.026 * gearAnim01;
-		float cdSb = 0.082 * act.m_fSpeedbrake01;
-		float cdDmg = 0.055 * (1.0 - wingSymHealth) + 0.020 * (1.0 - tailSymHealth);
-		float cdLefRed = 0.06 * lefBenefit * F35EFM_Math.SmoothStep(10.0, 30.0, F35EFM_Math.Abs(aDeg));
-		float cdTotal = (cdBase * cdGE) * (1.0 - cdLefRed) + cdCtrl + cdGear + cdSb + externalStoreCD + cdDmg;
+		// Induced + parasitic + speedbrake + gear + damage drag (external stores applied per pylon station below)
+		float cdTotal = (cdBase * (1.0 - 0.28 * geFactor)) * (1.0 - 0.06 * lefBenefit * F35EFM_Math.SmoothStep(10.0, 30.0, F35EFM_Math.Abs(aDeg)))
+			+ 0.018 * (tailSym * tailSym) + 0.025 * F35EFM_Math.Abs(flapSym)
+			+ 0.026 * gearAnim01 + 0.082 * act.m_fSpeedbrake01 + 0.042 * act.m_fLiftFanDoor01
+			+ 0.055 * (1.0 - wingSymHealth) + 0.020 * (1.0 - tailSymHealth);
 		cdTotal = F35EFM_Math.Max(cdTotal, 0.014);
 
-		// Lateral-directional baseline coefficients
+		// Lateral-directional baseline coefficient
 		float cyBeta = m_Tables.m_CYBeta.Sample(bDeg, aDeg) * finSymHealth;
+
+		// Mach tuck + taileron pitching moment contribution (exact 3D CG-offset aero moment added below)
+		float cmTotal = cmBase - 0.042 * clBase * (xacShift / 0.66) - 0.92 * tailSym * ctrlEff * tailSymHealth;
+
+		// Lift Fan dorsal door + jet-plume crossflow pitch-up moment during transition
+		float casKtAero = air.m_fCAS * F35EFM_Math.MS_TO_KT;
+		float xflowAero = F35EFM_Math.SmoothStep(20.0, 60.0, casKtAero) * (1.0 - F35EFM_Math.SmoothStep(110.0, 175.0, casKtAero));
+		float sinNozAero = F35EFM_Math.Clamp01(Math.Sin(F35EFM_Math.Clamp(act.m_fNozzleDeg, 0.0, 95.0) * F35EFM_Math.DEG2RAD));
+		cmTotal += (0.025 + 0.022 * sinNozAero * xflowAero) * act.m_fLiftFanDoor01;
+
+		// Non-dimensional angular rates & control/damping moments (aerospace sign convention: L rwd+, M nu+, N nr+)
+		float clMomentTotal;
+		float cnTotal;
+		EvaluateControlAndDampingMoments(air, act, ctrlEff, clTotal, deltaAlphaDownwash, cmTotal, clMomentTotal, cnTotal);
+
+		// Discrete multi-station panel differential contributions (local velocity V_cm + omega x r + tail downwash lag)
+		vector panelTorque;
+		EvaluatePanelDifferential(air, cgLocal, deltaAlphaDownwash, q, v, panelTorque);
+
+		// Per-station external weapon store drag & interference forces at physical pylon offsets
+		vector storeForceBody;
+		vector storeTorqueBody;
+		EvaluateStoreForces(air, mass, clBase, q, v, storeForceBody, storeTorqueBody);
+
+		// Rotate whole-airframe wind-axes Lift/Drag into Enfusion body frame (+Y up, +Z fwd)
+		float liftN = qS * clTotal;
+		float dragN = qS * cdTotal;
+		float sideN = qS * (cyBeta + 0.14 * rudSym * ctrlEff * finSymHealth);
+
+		float sinA = Math.Sin(air.m_fAlphaRad);
+		float cosA = Math.Cos(air.m_fAlphaRad);
+		vector wholeAeroForceBody = Vector(sideN, liftN * cosA + dragN * sinA, liftN * sinA - dragN * cosA);
+		outForceBody = wholeAeroForceBody + storeForceBody;
+
+		// Exact 3D CG-offset aerodynamic moment around dynamic CG
+		vector cgAeroTorque = F35EFM_Math.VectorCross(cgLocal * -1.0, wholeAeroForceBody);
+
+		// Convert aerospace moments (L, M, N) to Enfusion body torque (-M, +N, -L)
+		vector baseTorque = F35EFM_Math.AeroMomentsToEnfusionTorque(
+			qS * bSpan * clMomentTotal,
+			qS * cBar * cmTotal,
+			qS * bSpan * cnTotal
+		);
+		outTorqueBody = baseTorque + panelTorque + cgAeroTorque + storeTorqueBody;
+
+		// Aeroelastic buffet & visual/HUD signals
+		EvaluateBuffetAndOutputs(aDeg, mach, q, qS, clTotal, cdTotal + mass.m_fExternalStoreCD, cmTotal, liftN, outBuffetTorqueBody);
+	}
+
+	protected void EvaluateControlAndDampingMoments(
+		F35EFM_AirdataState air,
+		F35EFM_ActuatorState act,
+		float ctrlEff,
+		float clTotal,
+		float deltaAlphaDownwash,
+		inout float cmTotal,
+		out float clMomentTotal,
+		out float cnTotal
+	)
+	{
+		float v = F35EFM_Math.Max(air.m_fTAS, 1.0);
+		float aDeg = air.m_fAlphaRad * F35EFM_Math.RAD2DEG;
+		float bDeg = air.m_fBetaRad * F35EFM_Math.RAD2DEG;
+		float bSpan = F35EFM_AeroTables.B_SPAN;
+		float cBar = F35EFM_AeroTables.C_BAR;
+
+		float tailDiff = 0.5 * (act.m_fTaileronRRad - act.m_fTaileronLRad);
+		float flapDiff = 0.5 * (act.m_fFlaperonRRad - act.m_fFlaperonLRad);
+		float rudSym = 0.5 * (act.m_fRudderLRad + act.m_fRudderRRad);
+
+		float wingL = 0.5 * (m_aPanels[P_WING_L_IN].m_fHealth + m_aPanels[P_WING_L_OUT].m_fHealth);
+		float wingR = 0.5 * (m_aPanels[P_WING_R_IN].m_fHealth + m_aPanels[P_WING_R_OUT].m_fHealth);
+		float wingSymHealth = 0.5 * (wingL + wingR);
+		float tailSymHealth = 0.5 * (m_aPanels[P_TAIL_L].m_fHealth + m_aPanels[P_TAIL_R].m_fHealth);
+		float finSymHealth = 0.5 * (m_aPanels[P_FIN_L].m_fHealth + m_aPanels[P_FIN_R].m_fHealth);
+
 		float clBeta = m_Tables.m_ClBeta.Sample(bDeg, aDeg);
 		float cnBeta = m_Tables.m_CnBeta.Sample(bDeg, aDeg) * finSymHealth;
 
-		// Mach tuck + CG shift pitching moment contribution
-		float cmCgShift = clTotal * (cgLocal[2] / cBar);
-		float cmMachTuck = -0.042 * clBase * (xacShift / 0.66);
-		// Pitch control from tailerons: positive tailSym (TE down) gives nose-down (-M)
-		float cmTail = -0.92 * tailSym * ctrlEff * tailSymHealth;
-		float cmTotal = cmBase + cmMachTuck + cmCgShift + cmTail;
-
-		// Non-dimensional angular rates for classical rotary derivatives
 		float pHat = F35EFM_Math.Clamp(air.m_fRollRateP * bSpan / (2.0 * v), -0.8, 0.8);
 		float qHat = F35EFM_Math.Clamp(air.m_fPitchRateQ * cBar / (2.0 * v), -0.8, 0.8);
 		float rHat = F35EFM_Math.Clamp(air.m_fYawRateR * bSpan / (2.0 * v), -0.8, 0.8);
 		float aDotHat = F35EFM_Math.Clamp(air.m_fAlphaDot * cBar / (2.0 * v), -0.5, 0.5);
 
-		// Control moments (aerospace sign convention: L right-wing-down+, M nose-up+, N nose-right+)
 		float clAil = -0.145 * flapDiff * ctrlEff * wingSymHealth;
 		float clTailDiff = -0.068 * tailDiff * ctrlEff * tailSymHealth;
 		float clRud = 0.018 * rudSym * ctrlEff * finSymHealth;
 		float clRollDmg = 0.16 * clTotal * (wingL - wingR);
 		float clDamp = -0.46 * pHat + (0.095 + 0.12 * F35EFM_Math.Clamp01(aDeg / 35.0)) * rHat;
-		float clMomentTotal = clBeta + clAil + clTailDiff + clRud + clRollDmg + clDamp;
+		clMomentTotal = clBeta + clAil + clTailDiff + clRud + clRollDmg + clDamp;
 
-		float cmDamp = -8.2 * qHat - 2.4 * aDotHat;
-		cmTotal += cmDamp;
+		cmTotal += -8.2 * qHat - 1.65 * deltaAlphaDownwash * tailSymHealth - 0.6 * aDotHat;
 
 		// Adverse yaw scales with AoA (natural wing drag differential) + rudder control
 		float cnRud = 0.088 * rudSym * ctrlEff * finSymHealth;
 		float cnAdvYaw = (-0.018 - 0.045 * F35EFM_Math.Clamp01(aDeg / 35.0)) * (flapDiff + 0.3 * tailDiff);
 		float cnDamp = -0.26 * rHat - 0.032 * pHat;
-		float cnTotal = cnBeta + cnRud + cnAdvYaw + cnDamp;
+		cnTotal = cnBeta + cnRud + cnAdvYaw + cnDamp;
+	}
 
-		// Discrete multi-station panel differential contributions (local velocity V_cm + omega x r)
-		// Produces authentic asymmetric wing stall, spin autorotation, and local damping at high AoA.
+	protected void EvaluatePanelDifferential(
+		F35EFM_AirdataState air,
+		vector cgLocal,
+		float deltaAlphaDownwash,
+		float q,
+		float v,
+		out vector outPanelTorque
+	)
+	{
 		float panelRollTorque = 0.0;
 		float panelYawTorque = 0.0;
 		float panelPitchTorque = 0.0;
+		float rhoOver2 = q / (v * v);
+		float sA = Math.Sin(air.m_fAlphaRad);
+		float cA = Math.Cos(air.m_fAlphaRad);
+
 		for (int pi = 0; pi < PANEL_COUNT; pi++)
 		{
 			F35EFM_AeroPanel panel = m_aPanels[pi];
@@ -244,18 +341,21 @@ class F35EFM_AeroModel
 				continue;
 
 			float dAlpha = aLocRad - air.m_fAlphaRad;
+			if (pi == P_TAIL_L || pi == P_TAIL_R)
+			{
+				aLocRad += deltaAlphaDownwash;
+				dAlpha += deltaAlphaDownwash;
+			}
 			float aLocDeg = aLocRad * F35EFM_Math.RAD2DEG;
 			float stallFactor = 1.0 - F35EFM_Math.SmoothStep(panel.m_fStallDeg, panel.m_fStallDeg + 18.0, F35EFM_Math.Abs(aLocDeg));
 			// Post-stall slope inversion drives emergent spin autorotation when one wing stalls deeper
 			float dClSlope = F35EFM_Math.Lerp(-1.1, 3.6, stallFactor);
 			float dCl = dClSlope * dAlpha * panel.m_fLiftScale * panel.m_fHealth;
-			float qPanel = 0.5 * (2.0 * q / (v * v)) * vLoc * vLoc;
-			float dLiftN = qPanel * (F35EFM_AeroTables.S_REF * panel.m_fAreaFrac) * dCl * 0.42;
-			float dDragN = qPanel * (F35EFM_AeroTables.S_REF * panel.m_fAreaFrac) * F35EFM_Math.Abs(dCl) * 0.22 * (1.2 - stallFactor);
+			float qPanelArea = rhoOver2 * vLoc * vLoc * (F35EFM_AeroTables.S_REF * panel.m_fAreaFrac);
+			float dLiftN = qPanelArea * dCl * 0.42;
+			float dDragN = qPanelArea * F35EFM_Math.Abs(dCl) * 0.22 * (1.2 - stallFactor);
 
 			// Apply incremental force at panel lever arm (Enfusion body frame: +X right, +Y up, +Z fwd)
-			float sA = Math.Sin(air.m_fAlphaRad);
-			float cA = Math.Cos(air.m_fAlphaRad);
 			vector dfBody = Vector(0.0, dLiftN * cA + dDragN * sA, dLiftN * sA - dDragN * cA);
 			vector dTau = F35EFM_Math.VectorCross(rRel, dfBody);
 			panelPitchTorque += dTau[0];
@@ -263,30 +363,69 @@ class F35EFM_AeroModel
 			panelRollTorque += dTau[2];
 		}
 
-		// Rotate whole-airframe wind-axes Lift/Drag into Enfusion body frame (+Y up, +Z fwd)
-		// Wind comes from (-sin(alpha) Y, +cos(alpha) Z); Drag opposes velocity, Lift is perpendicular upward.
-		float liftN = qS * clTotal;
-		float dragN = qS * cdTotal;
-		float sideN = qS * (cyBeta + 0.14 * rudSym * ctrlEff * finSymHealth);
+		outPanelTorque = Vector(panelPitchTorque, panelYawTorque, panelRollTorque);
+	}
 
-		float sinA = Math.Sin(air.m_fAlphaRad);
-		float cosA = Math.Cos(air.m_fAlphaRad);
-		float fBodyX = sideN;
-		float fBodyY = liftN * cosA + dragN * sinA;
-		float fBodyZ = liftN * sinA - dragN * cosA;
-		outForceBody = Vector(fBodyX, fBodyY, fBodyZ);
+	//! Applies each external store station's drag and interference forces at its physical pylon offset
+	//! so asymmetric loads generate real yaw, roll, and pitch moments.
+	protected void EvaluateStoreForces(
+		F35EFM_AirdataState air,
+		F35EFM_MassBalance mass,
+		float clBase,
+		float q,
+		float v,
+		out vector outStoreForceBody,
+		out vector outStoreTorqueBody
+	)
+	{
+		outStoreForceBody = vector.Zero;
+		outStoreTorqueBody = vector.Zero;
 
-		// Convert aerospace moments (L, M, N) to Enfusion body torque (-M, +N, -L)
-		float rollM = qS * bSpan * clMomentTotal;
-		float pitchM = qS * cBar * cmTotal;
-		float yawM = qS * bSpan * cnTotal;
-		vector baseTorque = F35EFM_Math.AeroMomentsToEnfusionTorque(rollM, pitchM, yawM);
-		outTorqueBody = Vector(
-			baseTorque[0] + panelPitchTorque,
-			baseTorque[1] + panelYawTorque,
-			baseTorque[2] + panelRollTorque
-		);
+		float rhoOver2 = q / (v * v);
+		float sA = Math.Sin(air.m_fAlphaRad);
+		float cA = Math.Cos(air.m_fAlphaRad);
+		float machWave = 1.0 + 0.85 * F35EFM_Math.SmoothStep(0.85, 1.15, air.m_fMach);
+		int count = mass.GetStoreCount();
 
+		for (int s = 0; s < count; s++)
+		{
+			F35EFM_StoreStation st = mass.GetStore(s);
+			if (!st || !st.m_bAttached || st.m_bInBay || st.m_fExternalCD <= 0.0)
+				continue;
+
+			vector rRel = st.m_vPosBody - mass.m_vCgLocal;
+			vector vLoc = air.m_vRelVelBody + F35EFM_Math.VectorCross(air.m_vOmegaBody, rRel);
+			float vLocSq = F35EFM_Math.VectorLenSq(vLoc);
+			if (vLocSq < 1.0)
+				continue;
+
+			float vLocMag = Math.Sqrt(vLocSq);
+			vector vDir = vLoc * (1.0 / vLocMag);
+			float qLoc = rhoOver2 * vLocSq;
+			float qSStore = qLoc * F35EFM_AeroTables.S_REF * st.m_fExternalCD;
+
+			float dragN = qSStore * machWave;
+			float liftInterfN = -qSStore * (0.45 + 0.90 * F35EFM_Math.Clamp(clBase, -1.0, 1.5));
+			float sideInterfN = -qSStore * 1.6 * air.m_fBetaRad;
+
+			vector fStore = vDir * (-dragN) + Vector(sideInterfN, liftInterfN * cA, liftInterfN * sA);
+			outStoreForceBody = outStoreForceBody + fStore;
+			outStoreTorqueBody = outStoreTorqueBody + F35EFM_Math.VectorCross(rRel, fStore);
+		}
+	}
+
+	protected void EvaluateBuffetAndOutputs(
+		float aDeg,
+		float mach,
+		float q,
+		float qS,
+		float clTotal,
+		float cdTotal,
+		float cmTotal,
+		float liftN,
+		out vector outBuffetTorqueBody
+	)
+	{
 		// Aeroelastic buffet (separation past ~14 deg AoA + transonic shock M 0.88-1.08)
 		float sepBuffet = F35EFM_Math.SmoothStep(14.0, 36.0, F35EFM_Math.Abs(aDeg));
 		float transBuffet = 0.0;

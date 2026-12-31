@@ -38,7 +38,7 @@ class F35R_RightCockpitPanel
 	static const ResourceName MAT_LED_AMBER = "{7C622B7659E597FF}Assets/Vehicles/COC_F35B/Cockpit/COC_F35_LedAmber.emat";
 	static const ResourceName MAT_HILITE = "{75C058BE9020FF27}Assets/Vehicles/COC_F35B/Cockpit/COC_F35_SwHilite.emat";
 
-	protected COC_F35_FlightComponent m_Flight;
+	protected F35EFM_ControllerComponent m_Efm;
 	protected F35R_SystemsManagerComponent m_Sys;
 	protected IEntity m_Owner;
 
@@ -60,15 +60,12 @@ class F35R_RightCockpitPanel
 	protected int m_iBacklightMode = 1;
 
 	//------------------------------------------------------------------------------------------------
-	void F35R_RightCockpitPanel(COC_F35_FlightComponent flight, F35R_SystemsManagerComponent sys)
+	void F35R_RightCockpitPanel(IEntity owner, F35EFM_ControllerComponent efm, F35R_SystemsManagerComponent sys)
 	{
-		m_Flight = flight;
+		m_Owner = owner;
+		m_Efm = efm;
 		m_Sys = sys;
-		if (!m_Flight || !m_Sys || System.IsConsoleApp())
-			return;
-
-		m_Owner = m_Flight.GetOwner();
-		if (!m_Owner)
+		if (!m_Owner || !m_Efm || !m_Sys || System.IsConsoleApp())
 			return;
 
 		BuildPanel();
@@ -297,7 +294,7 @@ class F35R_RightCockpitPanel
 	//------------------------------------------------------------------------------------------------
 	void Update(float dt)
 	{
-		if (!m_Flight || !m_Sys || !m_Owner)
+		if (!m_Efm || !m_Sys || !m_Owner)
 			return;
 
 		m_fBlink += dt;
@@ -377,7 +374,7 @@ class F35R_RightCockpitPanel
 		switch (i)
 		{
 			case RSW_GEN: return m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_GEN_AUTO);
-			case RSW_HYD_ISOL: return m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_HYD_ISOL);
+			case RSW_HYD_ISOL: return m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_HYD_B_ISOL);
 			case RSW_ECS_OBOGS: return m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_ECS_OBOGS);
 			case RSW_FUEL_DUMP: return m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_FUEL_DUMP);
 			case RSW_RADAR: return m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_RADAR_OPR);
@@ -424,10 +421,10 @@ class F35R_RightCockpitPanel
 	protected void UpdateLook()
 	{
 		m_iLookedSwitch = -1;
-		if (!m_Flight.IsLocalPilot() || !m_Owner)
+		if (!m_Efm.IsLocalPlayerPilot() || !m_Owner)
 			return;
 
-		ChimeraCharacter pilot = ChimeraCharacter.Cast(m_Flight.GetActivePilot());
+		ChimeraCharacter pilot = ChimeraCharacter.Cast(m_Efm.GetPilotEntity());
 		if (!pilot || !pilot.GetCharacterController() || pilot.GetCharacterController().IsInThirdPersonView())
 			return;
 
@@ -505,7 +502,7 @@ class F35R_RightCockpitPanel
 					return "GEN/AUX: AUTO -> OFF";
 				return "GEN/AUX: OFF -> AUTO";
 			case RSW_HYD_ISOL:
-				if (m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_HYD_ISOL))
+				if (m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_HYD_B_ISOL))
 					return "HYD B: ISOL -> NORM";
 				return "HYD B: NORM -> ISOL";
 			case RSW_ECS_OBOGS:
@@ -545,7 +542,7 @@ class F35R_RightCockpitPanel
 		switch (idx)
 		{
 			case RSW_GEN: m_Sys.RequestToggleSysFlag(F35R_SystemsManagerComponent.SYS_GEN_AUTO); break;
-			case RSW_HYD_ISOL: m_Sys.RequestToggleSysFlag(F35R_SystemsManagerComponent.SYS_HYD_ISOL); break;
+			case RSW_HYD_ISOL: m_Sys.RequestToggleSysFlag(F35R_SystemsManagerComponent.SYS_HYD_B_ISOL); break;
 			case RSW_ECS_OBOGS: m_Sys.RequestToggleSysFlag(F35R_SystemsManagerComponent.SYS_ECS_OBOGS); break;
 			case RSW_FUEL_DUMP: m_Sys.RequestToggleSysFlag(F35R_SystemsManagerComponent.SYS_FUEL_DUMP); break;
 			case RSW_RADAR: m_Sys.RequestToggleSysFlag(F35R_SystemsManagerComponent.SYS_RADAR_OPR); break;
@@ -600,7 +597,7 @@ class F35R_RightCockpitPanel
 		switch (idx)
 		{
 			case RSW_GEN: flag = F35R_SystemsManagerComponent.SYS_GEN_AUTO; break;
-			case RSW_HYD_ISOL: flag = F35R_SystemsManagerComponent.SYS_HYD_ISOL; break;
+			case RSW_HYD_ISOL: flag = F35R_SystemsManagerComponent.SYS_HYD_B_ISOL; break;
 			case RSW_ECS_OBOGS: flag = F35R_SystemsManagerComponent.SYS_ECS_OBOGS; break;
 			case RSW_FUEL_DUMP: flag = F35R_SystemsManagerComponent.SYS_FUEL_DUMP; break;
 			case RSW_RADAR: flag = F35R_SystemsManagerComponent.SYS_RADAR_OPR; break;

@@ -315,3 +315,190 @@ Fuel dump: LMB opens guard, LMB again dumps; RMB closes dump / flips guard.
 
 ### Known residuals
 See "Known residuals" in `docs/ORCHESTRATOR_OVERHAUL_PLAN.md` (right-console perspective overlap of PCD corner, no stab/flap telemetry getter, backlight LED material swap needs Workbench).
+
+---
+
+## 7. `F35_EFM` 480 Hz Coupled 6-DOF Upgrade & STOVL Transition Fix — 2026-12-31
+
+Upgraded the clean-room `Scripts/Game/F35_EFM/` module (quarantined from legacy `F35R` FM code, zero heap allocations inside `EOnSimulate`) from EFM-lite to full 480 Hz coupled 6-DOF fidelity, then fixed unrealistic STOVL transitional flight (`0 ↔ 250 kt`).
+
+### Part A — Full 480 Hz Coupled 6-DOF Upgrades
+1. **Dynamic 3×3 Inertia Tensor & Full Euler Coupling (`F35EFM_MassBalance.c`, `F35EFM_ControllerComponent.c`):**
+   - Set `EMPTY_MASS_KG = 14700.0`, added `IYZ_EMPTY = -3200.0`, full parallel-axis products of inertia (`m_fIxy`, `m_fIxz`, `m_fIyz`), cached symmetric 3×3 inverse inertia tensor, `MulInertia()`, `SolveInvInertia()`, and store accessors (`GetStoreCount()`, `GetStore()`).
+   - Calls `physics.SetInertiaTensorV(Vector(m_Mass.m_fIxx, m_Mass.m_fIyy, m_Mass.m_fIzz))` in `ConfigurePhysics()` and after sub-stepping.
+   - Inside the 480 Hz loop, integrates full 3×3 coupled Euler dynamics with gyroscopic cross-terms `-ω × (I·ω)` and F135 rotor precession `-ω × H_rotor` (`GetRotorAngularMomentumBody()`).
+2. **True 480 Hz Shadow-Kinematic Sub-Stepping & Raycast Reduction (`F35EFM_Math.c`, `F35EFM_LandingGear.c`, `F35EFM_ControllerComponent.c`):**
+   - Added zero-allocation `CopyTransform()` and `IntegrateBasisMatrix()` (Rodrigues + Gram-Schmidt orthonormalization).
+   - Split landing gear into `QueryGroundContacts()` (runs **once per 60 Hz frame**, 3 traces total instead of 24, caching `hitPos`, `hitNormal`, `hasHit`) and `StepSubstep()` (zero raycasts; projects updated shadow wheel coordinates onto the cached ground plane with kinematic closure rate and smooth tire-onset oleo damping tuned for `4.5 m/s` sink rate).
+   - Integrates shadow rigid-body state `(m_ShadowMat, shadowVelWorld, shadowOmegaBody)` across all 8 substeps, recomputing `velBody`, `alpha`, `beta`, attitude (full `[-π, +π]` roll), airdata, aero, propulsion, and gear forces every substep. Commits net non-gravitational `physics.ApplyImpulse()` (subtracting `gravWorld * dtTotal`) and equivalent `physics.ApplyTorque()` once per 60 Hz frame.
+3. **Instantaneous Force-Based Load Factor (`F35EFM_ControllerComponent.c`, `F35EFM_FBW.c`):**
+   - Removed `m_vPrevVelWorld` finite-differencing. Computes body load factor every substep as `(F_aero + F_prop + F_gear) / (m * 9.80665)` with a 1st-order anti-aliasing filter (`tau = 0.006 s`) fed into `m_FBW`.
+4. **Downwash Lag, Asymmetric Store Moments & Gain-Scheduled Inner-Loop FBW CLAWs (`F35EFM_AeroModel.c`, `F35EFM_Propulsion.c`, `F35EFM_FBW.c`):**
+   - Added 1st-order wing-to-tail downwash transport lag (`tau = l_tail / max(V_tas, 15.0)`) driving tailplane local alpha and pitch damping.
+   - Added `EvaluateStoreForces()` applying per-station external drag and lift/side interference at physical pylon offsets (`r_station × F_store`), and replaced the inverted `+clTotal * (cgLocal[2] / cBar)` term with exact 3D CG-offset torque `(-cgLocal) × F_aero`.
+   - Upgraded `F35EFM_Propulsion.c` with `SL_STOVL_TOTAL_N = 181000.0`, fixed roll-post differential sign, and coupled Lift Fan vertical lift to 3BSM vertical thrust (`mainThrust * sin(nozzleDeg) * nozArm / fanArm`).
+   - Upgraded `F35EFM_FBW.c` to gain-scheduled inner-loop CLAWs with gravity-compensated 1G reference (`cos(pitch)/cos(roll)`), high-speed `+7.0 G` command blending into low-speed `~50°` AoA/pitch-rate command, explicit G/AoA protection walls, anti-windup PI integrators (saturation + WoW decay), stability-axis roll-rate command with Mach/q allocation across flaperons/tailerons, filtered `beta-dot` yaw damping, and STOVL UCL allocation.
+5. **Verification Harness (`Tools/F35_EFM_Verify/`):**
+   - Updated `audit_enforce.py` to cover all new hot-path methods, verify `SetInertiaTensorV`, `ApplyImpulse`, `ApplyTorque`, absence of `m_vPrevVelWorld`, single-pass `QueryGroundContacts` outside `SUBSTEPS`, and zero `TraceMove` in `StepSubstep`.
+   - Created `verify_envelope.py` as a 1:1 mirror of the 480 Hz coupled 6-DOF solver, LUTs, downwash lag, store moments, F135-PW-600/STOVL propulsion, gear projection, and FBW CLAWs.
+
+### Part B — STOVL Transitional Flight Fix (`0 ↔ 250 kt`)
+Before this fix, slamming the nozzle lever from hover to CTOL dropped the aircraft from `120 m` to below ground level in ~14 s (`vy = -24 m/s`, `AoA = +26°` stall) and snapped to `95°` under `20 kt` (pushing the jet backwards). CTOL and STOVL pitch laws also fought each other mid-transition.
+
+- **`F35EFM_Actuators.c`:** Expanded Lift Fan VAVBN louver range to `-15°..+22°` (`55°/s`).
+- **`F35EFM_Propulsion.c`:** Gated Lift Fan engagement on doors open (`SmoothStep(0.55, 0.95, liftFanDoor01)`), returned unloaded Lift Fan shaft power to the 3BSM core as `sin(nozzleDeg) → 0`, scaled pitch-split and roll-post authority smoothly with vertical share, raised Lift Fan intake moment arm (`y = +0.75 m`) for realistic ram-drag pitch-up, and added jet-in-crossflow suckdown (`5.5%` peak).
+- **`F35EFM_AeroModel.c`:** Added Lift Fan dorsal door parasitic drag (`+0.042 * door01`) and open-door/crossflow pitch-up moment trim shift.
+- **`F35EFM_FBW.c` & `F35EFM_ControllerComponent.c`:** Added `totalMassKg` parameter to `F35EFM_FBW.Step(...)` for wing-lift-protected nozzle scheduling (jet cannot retract nozzle past what wing lift + `vy` feedback can support; envelope-capped to `0°` by `~215 kt`), restricted the `95°` braking angle to forward motion only (`vRelZ > 1.5 m/s`), kept Lift Fan doors open until nozzle is aft, added automatic STOVL flaperon droop, unified STOVL/CTOL pitch/roll/yaw allocation with bumpless `m_fPitchInt` tracking, scheduled transition pitch attitude (`0.5° → 7.5° @ 110 kt → 3.5° @ 185 kt`), and added VAVBN longitudinal vectoring for accel/decel conversion.
+- **`verify_envelope.py`:** Mirrored all changes 1:1 and upgraded `test_stovl_hover_and_transition` to enforce strict hover, accelerating transition (`0 → 290 kt`), and decelerating transition (`210 kt → hover`) checks.
+
+### Verification Results (2026-12-31)
+- `python3 Tools/F35_EFM_Verify/audit_enforce.py` → **exit 0** (13 files, 0 legacy refs, 0 hot-path allocations, 0 syntax bleed, 0 TODO/STUBs, all 480 Hz Enfusion invariants verified).
+- `python3 Tools/F35_EFM_Verify/verify_envelope.py` → **exit 0 (`ALL 9/9 480 Hz 6-DOF ENVELOPE CHECKS PASSED.`)**:
+  - **Benchmarks & ISA:** `empty=14700kg`, `S=42.7m2`, `MIL=120.1kN`, `AB=182.4kN`, `Hover=181.0kN`, `ISA_err=0.0659%`
+  - **Trim 145 kt @ 1,000 ft (gear dn):** `AoA=13.66deg`, `tail=2.55deg`, `D=27.5kN`, `max_dAoA=0.63deg`, `max_|Nz-1|=0.043g`
+  - **Trim M0.85 @ 30,000 ft:** `AoA=2.85deg`, `tail=0.27deg`, `D=25.8kN`, `max_dAoA=0.05deg`, `max_|Nz-1|=0.018g`
+  - **Trim M1.60 @ 40,000 ft:** `AoA=1.98deg`, `tail=-1.66deg`, `D=61.1kN`, `max_dAoA=0.07deg`, `max_|Nz-1|=0.038g`
+  - **Step Pulls:** Hi-spd `+7G`: `peak=7.26g`, `steady=6.88g`, `span=0.18g` | Lo-spd AoA: `peak=48.2deg`, `steady=46.5deg`, `span=0.5deg`
+  - **Asymmetric Wing Pylon Store:** `flapDiff=0.70deg`, `tailDiff=0.40deg`, `rud=-1.00deg`, `roll=0.02deg`, `beta=0.00deg`
+  - **Oleo Drop 4.5 m/s:** `bounces=0`, `peak_G=3.59g`, `max_stroke=0.505m`, `final_vy=0.0001m/s`, `pitch=0.18deg`, `roll=0.00deg`
+  - **STOVL Hover & Transition:** Hover `y=20.00m`, `p=0.49°`, `r=0.00°`, `vz=0.48` | Accel `0→292 kt`: `minY=109.0m`, `minVy=-1.19m/s`, `aoa=9.6°`, `p=10.9°`, `r=0.14°`, `nz=[0.88,1.04]`, `noz=0.0°` | Decel `210 kt→hover`: `cas=1.1kt`, `noz=90.0°`, `door=1.00`, `minY=112.5m`, `p=8.5°`, `r=0.03°`, `aoa=9.2°`
+  - **3×3 Coupling, Rotor & Fuzz:** `Iyz_gyro_x=-21.35kNm`, `rotor_prec_y=-4.23kNm`, `fuzz=2000/2000 clean`
+
+### Follow-Ups / Known Caveats for `F35_EFM`
+- **Not yet tested live in Enfusion:** still needs in-game Workbench compile & flight test (`F35B_EFM.et`).
+- **Deceleration speedbrake:** speedbrake is not wired into the `verify_envelope.py` deceleration test, so `210 kt → hover` takes ~80 s; scripted pilot inputs (throttle schedule + stick altitude hold) were used to avoid a `5 m/s` climb.
+
+
+---
+
+## 8. Cockpit Audit, `Alt+C` Fix, Left-Console De-Clipping, Legacy UI Removal & EFM-Native DCS Cockpit Overhaul — 2026-12-31
+
+Full forensic audit documented in `../COCKPIT_AUDIT.md`.
+
+### Root Causes Found & Fixed
+1. **Unregistered Resources & Split Aircraft Architecture:**
+   - Zero `.meta` sidecar files existed in the mod (`error.log` logged null GUIDs for every `.conf`, `.et`, `.layout`, and `.emat`).
+   - Entity catalog sat under lowercase `Configs/EntityCatalog/Factionless/` instead of base-game/Driftusy `FactionLess/`.
+   - **Fix:** Added 17 `.meta` sidecar files (`chimeraInputCommon.conf.meta` `{795184CF9AD764DB}`, `keyBindingMenu.conf.meta` `{4EE7794C9A3F11EF}`, `Vehicles_EntityCatalog_Factionless.conf.meta` `{77243A71AF0E5A75}`, `F35B_EFM.et.meta` `{6B3B3C9200F35EF1}`, `F35B_DCS.et.meta` `{6B3B3C9200F35DC2}`, `F35R_PCD_Overlay.layout.meta` `{6B3B3C9200F35CD3}`, `F35R_HMDS_Overlay.layout.meta` `{6B3B3C9200F35AD4}`, and 10 `.emat.meta` files). Moved catalog to `Configs/EntityCatalog/FactionLess/Vehicles_EntityCatalog_Factionless.conf` with GUID-prefixed prefab paths for both `F35B_EFM.et` (cold & dark) and `F35B_DCS.et` (hot start, inheriting `F35B_EFM.et`).
+2. **`Alt+C` Clickable Cockpit Toggle Failure (5 Compounding Defects):**
+   - Invalid keycode `keyboard:KC_LALT` (`chimeraInputCommon.conf:40`) replaced with **`keyboard:KC_LMENU`** (plus `KC_RMENU` and gamepad combo) and clean `FilterPreset "click"` on `InputSourceCombo` (removed conflicting nested filters).
+   - Fixed priority inversion vs. base-game `CharacterFreelookMouseContext` / `PlayerCameraContext` / `ActionMenuContext` (`Priority 40`): moved `F35_ToggleCockpitCursor` into pilot-only `F35_PilotCockpitContext` (`Priority 45, Flags 0x2`) and raised `F35R_CockpitCursorContext` to `Priority 60, Flags 0x6` (`Overlay | CursorVisible`), keeping `F35EFM_FlightContext` (`Priority 25`) active underneath.
+   - Switched `F35R_ClickableCockpit.c` from `GetActionValue` polling to `InputManager.AddActionListener("F35_ToggleCockpitCursor", EActionTrigger.DOWN, ...)`, bound only while seated as pilot in first-person and auto-released on exit/death/unconsciousness/3rd-person/menu open.
+   - Fixed vector cross product in Möller–Trumbore `RayHitTri()` for 1:1 3D PCD ray-quad UV intersection.
+3. **Left-Console Geometry / Clipping (Landing Gear Lever vs. Button Box):**
+   - Separated the wheel-shaped Landing Gear Handle off the 2×4 button box onto its own forward-left sub-panel (`P_GEAR_O = "-0.258 2.658 6.648"`, >4.9 cm clear of the 8-switch box at `P_BOX_O = "-0.375 2.612 6.605"`) in both runtime `F35R_LeftCockpitPanel.c` (with 3-Green `NOSE`/`LEFT`/`RIGHT` downlock LEDs + red transit knob lamp) and Blender `F35R_Cockpit_Assets.blend` + re-exported `Meshes/F35R_LeftPanel.fbx`.
+   - Verified via headless Blender BVH overlap check: **`0`** intersecting triangles (`GEAR_LEVER` vs `LeftPanel_Base`, `GearSubPanel_Base`, `GEAR_Collar`).
+   - Updated `docs/cockpit_hotspots.json` (replaced `SW_LADDER` with `SW_PARKBRAKE`, aligned `SW_STOVL` & separated `SW_GEAR` 1:1) and regenerated `Scripts/Game/F35R/Cockpit/F35R_CockpitHotspots.c` (23 hotspots).
+4. **Legacy Base-Mod UI & Action Leak:**
+   - Kept `COC_F35_FlightComponent { Enabled 0 }` and `SCR_BaseHUDComponent { Enabled 0 }` on `F35B_EFM.et` / `F35B_DCS.et`.
+   - Updated `F35R_DriftusyOverrides.c` so `COC_F35_FlightComponent.EOnSimulate`/`EOnFrame` bypass cleanly on EFM aircraft, `modded class COC_F35_HMD` hides `m_wRoot` and early-returns, and `modded class COC_F35_JetAction` hides/blocks all 38 legacy cockpit prompts. Vanilla `COC_F35B_CAS.et` remains untouched.
+   - Added `COC_F35_FlightComponent.F35R_SyncExteriorFromEfm(...)` to drive all 19 exterior skeletal animation channels and weapon interlocks from `F35_EFM` telemetry.
+
+### EFM-Native DCS Cockpit Software & Cleanup
+- **Extended `F35_EFM` (clean-room compliant):** Added 5-tank fuel getters, `AddFuelReverse()`, `DrainFuelDump()` (`F35EFM_MassBalance.c`); EGT, AB blend, roll-post, ram drag, dynamic pressure, air density/temp/pressure, tank fuels, world/body velocity, WoW per strut, parking brake, and command flags (`F35EFM_State.c`); and parking brake, starter inhibit, manual speedbrake, trim reset, gear/STOVL/engine getters, drop-tank/dump/store APIs, and `GetPilotEntity()` / `IsLocalPlayerPilot()` (`F35EFM_ControllerComponent.c`).
+- **Removed superseded pre-EFM flight scripts:** Deleted `Scripts/Game/F35R/Flight/*` (10 files). Converted tactile buffet feedback to standalone `Scripts/Game/F35R/Cockpit/F35R_TactileFeedback.c` reading `F35_EFM`.
+- **Rewired all `F35R` systems to `F35_EFM`:** `F35R_ElectricalBusComponent.c`, `F35R_SystemsManagerComponent.c`, `F35R_LeftCockpitPanel.c` (new), `F35R_RightCockpitPanel.c`, `F35R_ClickableCockpit.c`, `F35R_HmdsOverlay.c`, `F35R_TouchscreenPCD.c`, `F35R_CockpitActions.c`, `F35R_FwsAircraftStateComponent.c`, `F35R_PhysiologyComponent.c`, `F35R_SensorSuiteComponent.c` (now also calls `F35R_LoadoutCatalog.EvaluateStore` for external store RCS), `F35R_EotsLaserComponent.c` (pre-allocated `m_TraceParam` — fixed per-frame `new TraceParam()`), and `F35R_DropTankComponent.c`.
+- **Layout-backed, zero-allocation UI:**
+  - `UI/layouts/F35R/F35R_HMDS_Overlay.layout` + `F35R_HmdsOverlay.c`: pre-allocated draw command pools, KCAS/Mach, baro/radar alt + VVI, heading tape, roll-stabilized pitch ladder, FPM + PA AoA E-bracket, STOVL hover drift vector & nozzle/lift-fan cues, Master Warning/Caution banner, `ALT+C` badge, hover tooltip.
+  - `UI/layouts/F35R/F35R_PCD_Overlay.layout` + `F35R_TouchscreenPCD.c`: removed broken `.edds` ref; pre-allocated Line/Text command pools + 64-slot `F35R_PcdHotspot` pool; dual output on 3D cockpit quad + toggleable `Alt+P` 2D popup; `4P`/`2H` layout toggle; 7 interactive pages (`EFI`, `ENG`, `FUEL` 5-tank/CG/Bingo/Dump, `FCS` surfaces/dual HYD/CLAW/`HYD B`/`SPDBRK`/`TRIM RST`, `TSD`, `SMS` 11-station/Arm/Bays/Drop Tanks/Jettison, `CAS` alerts + clickable Cold-Start/CTOL T/O/STOVL checklists).
+- **Prefabs wired:** `F35B_EFM.et` (cold & dark EFM + full DCS suite + all 4 `F35R_*` actions) and `F35B_DCS.et` (hot-start child inheriting `F35B_EFM.et`).
+
+### Automated Verification (`2026-12-31`)
+- New script: `../Tools/F35_EFM_Verify/audit_cockpit.py` (5 gates: `.meta` & zero orphans, valid keycodes & actions, `.layout` widget names, legacy UI suppression, Enforce Script syntax & zero per-frame heap allocations).
+- `python3 Tools/F35_EFM_Verify/audit_cockpit.py` → **PASS (exit 0)**
+- `python3 Tools/F35_EFM_Verify/audit_enforce.py` → **PASS (exit 0)** (13 `F35_EFM` files, 0 legacy refs, 0 hot-path allocs)
+- `python3 Tools/F35_EFM_Verify/verify_physics.py` → **PASS (exit 0)** (10/10 physics checks)
+
+### Next Step (Interactive Workbench Test)
+1. Open `F-35 Realism Mod/addon.gproj` in Workbench `1.9.0.42`, confirm clean compile and zero null-GUID warnings, and verify both `F35B_EFM.et` and `F35B_DCS.et` appear in Game Master.
+2. Verify in 1st-person pilot seat: zero legacy Driftusy HUD/prompts, separated gear lever has zero clipping, `Alt+C` toggles cursor cleanly without freelook conflict, cold-start (`BATT → IPP → ENG guard → ENG → CANOPY`), and clickable 3D / `Alt+P` PCD portals.
+
+---
+
+## 7. Workbench Compile Fixes, EFM Review & Keybind Check (`2026-12-31`)
+
+### `F35_EFM` Enforce Script Compile Errors & Warnings Fixed
+- **`Scripts/Game/F35_EFM/F35EFM_Atmosphere.c:76`** — Replaced undefined `Math.Exp(arg)` with `Math.Pow(2.718281828459045, arg)`.
+- **`Scripts/Game/F35_EFM/F35EFM_Propulsion.c:227`** — Fixed `air.m_fRelVelBody[2]` → `air.m_vRelVelBody[2]` to match `F35EFM_AirdataState`.
+- **`Scripts/Game/F35_EFM/F35EFM_AeroModel.c`** — Resolved `Maximum of 64 local variables exceeded` in `Evaluate()` by extracting `EvaluateControlAndDampingMoments()`, `EvaluatePanelDifferential()`, and `EvaluateBuffetAndOutputs()`, and inlining single-use temporaries (`Evaluate()` is now ~49 total params+locals). Follow-up fix reduced `EvaluateControlAndDampingMoments()` from 20 parameters to **7** (`air, act, ctrlEff, clTotal, cmTotal, clMomentTotal, cnTotal`) to stay within Enforce Script's **16-argument limit** by moving `clBeta`/`cnBeta` lookups and derived terms inside the helper (`~34` total params+locals). *Note: `tailDiff` and `flapDiff` in `Evaluate()` are now unused locals.*
+- **`Scripts/Game/F35_EFM/F35EFM_ReplicationComponent.c`** — Packed `RpcDo_ReceiveSnapshot`'s 11 RPC parameters into **7 arguments** (`pos, vel, angVel, qXyz, qw, surfA, tailRDeg`) to stay within Enforce Script's 8-parameter `Rpc()` limit. Removed `protected Physics m_Physics;` member field and fetched `owner.GetPhysics()` locally in `BroadcastOwnerSnapshot()`.
+- **`Scripts/Game/F35_EFM/F35EFM_ControllerComponent.c`** — Removed `protected Physics m_Physics;` member field and fetched `owner.GetPhysics()` locally in `ConfigurePhysics()` and `EOnSimulate()` to clear `Pointer type 'Physics' can only be used with local variables`.
+- **Vanilla `SCR_*` errors/warnings:** Remaining reported errors in `SCR_ModularButtonComponent.c`, `SCR_InventoryStorageBaseUI.c`, `SCR_FactionManagerSerializer.c`, `SCR_SpawnLogic.c`, `SCR_MapUIElementContainer.c`, `SCR_PlayerArsenalLoadout.c`, `SCR_ScenarioFrameworkGet*`, `SCR_SpinningWidgetComponent.c`, and `SCR_ScenarioUICommon.c` are base-game files, not `F35_EFM` (left untouched).
+- **`Scripts/Game/F35_EFM/F35EFM_Propulsion.c:87` — `Maximum arguments count 16 exceeded in method 'Step'`:** `F35EFM_Propulsion.Step` had 17 parameters (Enforce Script hard cap is 16). Removed the redundant `float hasFuel` parameter and folded the fuel check into the caller: `F35EFM_ControllerComponent.c` now computes `allowEngineRun = m_Input.m_bEngineStart && m_Mass.m_fTotalFuelKg > 0.5 && (...)` before calling `m_Propulsion.Step(...)`. `Step` now takes exactly 16 arguments; `F35EFM_Actuators.Step` also has exactly 16 (at the cap, valid).
+- **64-local-variable overflows fixed (same Workbench compile pass):**
+  - `F35EFM_Propulsion.c::Step` (16 params + ~74 locals) decomposed into `UpdateEngineAndCore`, `ComputeStovlPowerSplit`, `ComputePropulsionForce`, `ComputePropulsionTorque`, `UpdateFuelAndEgt` using protected zero-allocation scratch fields; `Step` now 16 params / 0 locals, every helper ≤44 total. Formulas & call site unchanged.
+  - `F35EFM_FBW.c::Step` (8 params + ~96 locals) decomposed into `ComputeSchedulingAndMode`, `ComputePitchClaw`, `ComputeStovlUcl`, `ComputeRollClaw`, `ComputeYawClawAndOutputs` using protected scratch fields; `Step` now 8 params / 0 locals, every helper ≤39 total. Formulas & public outputs unchanged.
+  - `Tools/F35_EFM_Verify/audit_enforce.py` now registers all new hot-path helpers and enforces Enforce's ≤16 params and ≤64 params+locals limits on every `F35_EFM` method.
+- **`F35R_*` compile errors fixed (same Workbench compile pass):**
+  - `F35R_SystemsManagerComponent.c`: added `SYS_EOTS_LASE = 128`, `SetSysFlag`, `RequestToggleSysFlag`, `RequestSetSysFlag`, `RequestAckCaution`, `ToggleEotsLase`, `GetBusVolts` (270 V bus).
+  - `F35R_RightCockpitPanel.c`: `SYS_HYD_ISOL` → `SYS_HYD_B_ISOL` (4 sites).
+  - `F35R_HmdsOverlay.c`: `GetScreenSize(sw, sh)` arguments changed `int` → `float`.
+  - `F35R_SensorSuiteComponent.c`: removed undefined legacy `COC_F35_WeaponsComponent.F35R_GetStoresMassDragAndRcs`; external RCS now `station.m_fExternalCD * m_fExtStoresRcsPerCd0` plus `F35R_DropTankComponent.GetTotalTankRcsM2()`. Deleted superseded orphan `Scripts/Game/F35R/Weapons/F35R_LoadoutCatalog.c`.
+- **Status:** Workbench compiler is not available in this environment — recompile in Arma Reforger Workbench `1.9.0.42` to confirm clean `F35_EFM` build. Current verification: `audit_enforce.py` PASS, `audit_cockpit.py` PASS (5/5), `verify_physics.py` 10/10 PASS, `verify_envelope.py` 9/9 PASS (byte-for-byte identical to pre-refactor baseline), `validate_f35r_static.py` 53 files / 0 errors. Remaining compiler errors are vanilla base-game `SCR_*` files only.
+
+### Flight Model Comparison vs. Heatblur DCS EFM (e.g., F-4E)
+- Assessed `F35_EFM` as a well-structured **"EFM-lite"** for Arma Reforger (clean layered architecture, zero hot-path allocations, Enfusion workarounds, STOVL/hydraulics/oleo/Rayleigh-Pitot building blocks).
+- Key gaps vs. a Heatblur C++ DCS EFM:
+  1. `F35EFM_MassBalance` computes `m_fIxx/m_fIyy/m_fIzz/m_fIxz`, but `F35EFM_ControllerComponent` only calls `physics.SetMass(...)` (dynamic inertia tensor is not applied).
+  2. `SUBSTEPS = 8` holds `velBody`, `omegaBody`, and `m_MatBuf` constant across substeps (forces/torques are averaged once at 60 Hz rather than integrating full 6-DOF kinematics at 480 Hz); `world.TraceMove` also runs 3 struts × 8 substeps per frame.
+  3. Load factor (`nz/ny/nx`) is finite-differenced from `velWorld` across `dtTotal` (1-frame lag into the FBW G-limiter).
+  4. External stores add mass/CG/inertia and flat `CD`, without interference pitching/yawing moments or lagged wing downwash on the stabilators.
+  5. Aero/propulsion curves are procedural analytic shapes rather than wind-tunnel/NATOPS-validated tables, and no closed-loop envelope validation harness is wired for `F35_EFM` yet.
+
+### Confirmed `Alt+C` Cockpit Cursor Keybind
+- Action: **`F35_ToggleCockpitCursor`** ("Toggle mouse cursor cockpit mode (DCS click)") under **F-35 DCS Realism** (`Configs/System/chimeraInputCommon.conf` & `Configs/System/keyBindingMenu.conf`).
+- Bindings: **Keyboard `Left Alt + C`** (`KC_LALT` down + `KC_C` click); **Gamepad `View + Left Thumb Click`**.
+- Activates `F35R_CockpitCursorContext` (`Flags 0x6`, Priority 30) to show the cursor and block mouse look while keeping `F35R_MouseLeft`, `F35R_MouseRight`, `F35R_MouseWheel`, and flight controls active.
+
+---
+
+## 9. Initial Clean-Room `F35_EFM` Build, Prefab Wiring & Verification Suite — 2026-12-31
+
+Summary of the initial clean-room foundation built before the later upgrades/fixes recorded in Sections 7–8 above. Zero legacy flight-model scripts (`Scripts/Game/F35R/Flight/`, `tools/verify_f35r_flight_engine.py`, `HANDOFF.md`, `EFM_GOAL.md`) were read, imported, or referenced during the build.
+
+### Clean-Room Module Inventory (`F-35 Realism Mod/Scripts/Game/F35_EFM/`)
+Built **13 Enforce Script files** with the `F35EFM_` prefix across 5 layers:
+- **Layer 1 — Core:**
+  - `F35EFM_Math.c` — Enfusion↔aerospace frame/moment transforms (`+X` right, `+Y` up, `+Z` forward; `tau = (-M, +N, -L)`), `ComputeAlphaBeta`, clamped zero-alloc flat-array `F35EFM_LUT1D`/`2D`/`3D`.
+  - `F35EFM_Atmosphere.c` — ISA 1976 (0–20 km), compressible Mach/CAS/EAS/`qbar`/`qc` (Rayleigh-Pitot above M 1.0), wind subtraction, deterministic multi-sine Dryden-like gusts.
+  - `F35EFM_State.c` — Pre-allocated zero-alloc state containers (`F35EFM_PilotInput`, `F35EFM_AirdataState`, `F35EFM_ActuatorState`, `F35EFM_DamageState`, `F35EFM_SubstepForces`, `F35EFM_TelemetryState`).
+- **Layer 2 — Aerodynamics:**
+  - `F35EFM_AeroTables.c` — Flat-array 2D/1D LUTs covering `alpha` −30°..+90°, `beta` −30°..+30°, `Mach` 0.0..1.8 (transonic wave-drag rise, Mach tuck / AC shift, RSS subsonic `Cm_alpha > 0`, chine/LERX vortex lift, high-q roll-off, LEF schedule).
+  - `F35EFM_AeroModel.c` — 10-panel hybrid multi-station solver (`V_local = V_cm + omega × r`), Wieselsberger ground effect, store/gear/speedbrake/damage drag, separation & transonic buffet torques, wing-flex, vapor, and camera-shake outputs.
+- **Layer 3 — Propulsion, Mass/CG/Inertia & Landing Gear:**
+  - `F35EFM_Propulsion.c` — F135-PW-600 non-linear N1/N2 spool, altitude/Mach dry (120.1 kN SL) & AB (182.4 kN SL) thrust, 0.65 s AB light-off delay, TSFC, windmill drag, compressor surge; full F-35B STOVL suite (Lift Fan up to 88.96 kN + ram drag, 3BSM 0°–95°, wing roll posts, suckdown/hot-gas ground effect).
+  - `F35EFM_MassBalance.c` — 5 fuel tanks (6,123 kg max, CG-preserving burn sequence), 11 store stations (`v_store_01`..`v_store_11`), dynamic mass, 3D CG, inertia tensor `(Ixx, Iyy, Izz, Ixz)`, explicit gravity-offset torque `tau_cg = (r_cg - r_body) × (m * g_body)`.
+  - `F35EFM_LandingGear.c` — 3 polytropic gas-spring oleo struts, asymmetric compression/rebound damping, pre-allocated `TraceParam` raycast ground contact, tire cornering stiffness, anti-skid slip-ratio braking, speed-scheduled NWS.
+- **Layer 4 — Actuators & FBW CLAWs:**
+  - `F35EFM_Actuators.c` — Finite-rate EHA/hydraulic actuators (9 aero surfaces + 3BSM + Lift Fan door/vane), dual Hyd A/B pressure, hinge-moment blowback, damage/jamming.
+  - `F35EFM_FBW.c` — CTOL G-command (`+7.0g / −3.0g`) ↔ low-speed AoA/q-command, auto 1G trim, tactical 50° AoA limiter, stability-axis roll with adverse-yaw suppression, yaw/beta-dot damping, direct-law degradation, STOVL UCL 0–250 kt blend.
+- **Layer 5 — Integration:**
+  - `F35EFM_ControllerComponent.c` — 60 Hz `EOnSimulate` × 8 sub-steps (480 Hz effective), `SetDamping(0.0, 0.0)`, `EnableCCD(0.5, 0.25)`, CG-offset `ApplyForceAt(force, pos)` + `ApplyTorque(torque)`, zero runtime allocations.
+  - `F35EFM_AnimationBridgeComponent.c` — `EOnFrame` signal bridge pre-caching `SignalsManagerComponent` IDs (surfaces, gear, STOVL hardware, N1/N2/AB, wing-flex, vapor, buffet).
+  - `F35EFM_ReplicationComponent.c` — Owner-authoritative unreliable broadcast snapshot sync with velocity dead-reckoning extrapolation & smoothing on remote clients.
+
+### Prefab & Config Wiring (Initial Setup)
+- Created swap-in prefab `F-35 Realism Mod/Prefabs/Vehicles/Air/F35B/F35B_EFM.et` (inheriting `COC_F35B_Base.et`, `COC_F35_FlightComponent { Enabled 0 }`, attaching all three `F35EFM_*` components).
+- Added `F35EFM_FlightContext` bindings (`W/S`, `A/D`, `Q/E`, `LShift`, `B`, `X`, `N`, `T`, gamepad stick/trigger) to `F-35 Realism Mod/Configs/System/chimeraInputCommon.conf`.
+- Registered `F35B_EFM.et` in `Vehicles_EntityCatalog_Factionless.conf` (later moved to `FactionLess/` with `.meta` sidecars per Section 8).
+
+### Verification Suite Created & Initial Fixes Applied
+- `Tools/F35_EFM_Verify/audit_enforce.py` — **PASS** (13/13 files, 0 legacy refs, 0 hot-path allocations across `EOnSimulate` and 18 reachable methods, 0 C#/C++/Unity syntax bleed, 0 `TODO`/`FIXME`/`STUB`, all Enfusion invariants confirmed).
+- `Tools/F35_EFM_Verify/verify_physics.py` — **10/10 PASS** after two tuning/sign fixes:
+  1. **Pitch CLAW sign alignment (`F35EFM_FBW.c`):** Corrected `qDamp`/`aoaProt` signs for positive taileron = TE down (nose-down) and removed un-trimmed static `alphaStab` bias fighting the 1G auto-trim integrator.
+  2. **Oleo main gear tuning (`F35EFM_LandingGear.c`):** Tuned main strut precharge (`4.2 MPa`, `0.022 m³`) and damping (`48 / 92 kN·s/m`) from `8.19 G` peak down to `3.41 G` peak / `0.500 m` stroke (out of `0.55 m`) at `4.5 m/s` sink rate.
+- **Measured `verify_physics.py` results (10/10 PASS):**
+  - ISA Atmosphere (0–18 km): max rel error `0.0659%` (`< 1.0%`)
+  - Approach 140 kt @ 1,000 ft (gear down): AoA `15.03°`, tail `+2.05°`, D `29.8 kN`, MIL `114.0 kN`, AB `191.9 kN`, 60 s `max_dAoA = 0.00°`
+  - Cruise M0.85 @ 30,000 ft: AoA `2.85°`, tail `+0.12°`, D `25.8 kN`, MIL `54.8 kN`, AB `120.5 kN`, 60 s `max_dAoA = 0.00°`
+  - Supersonic Dash M1.60 @ 40,000 ft: AoA `1.98°`, tail `−1.73°`, D `61.1 kN`, MIL `46.1 kN`, AB `108.6 kN`, 60 s `max_dAoA = 0.00°`
+  - High-AoA Pull & Stab-Roll: peak `51.5°` (target ~50°), `tau_z = 130.9 kN·m`
+  - Asymmetric Store CG (`v_store_09`): `cg_x = −0.0608 m`, `tau_z = +11.53 kN·m`
+  - F135-PW-600 Spool & AB: idle→95% N1 `2.40 s`, AB light-off `2.93 s` (`0.63 s` delay)
+  - Oleo Drop (4.5 m/s): peak `3.41 G`, max stroke `0.500 m / 0.55 m`, final `vy = 0.0011 m/s`
+  - STOVL Hover (30 s) & 0→250 kt Transition: hover `y = 20.00 m` (`vy = 0.0000 m/s`), final nozzle `0.00°`
+  - Extreme Fuzz Test (2,000 samples): `0` NaN/Inf
+
+### Artifacts Written Earlier in This Conversation
+- `~/.gemini/antigravity/brain/075546eb-108f-4357-a86b-c004f0a5f9a9/implementation_plan.md` — Initial clean-room architecture & 13-file plan.
+- `~/.gemini/antigravity/brain/075546eb-108f-4357-a86b-c004f0a5f9a9/walkthrough.md` — Initial file inventory, verification numbers, fixes made, and Workbench flight-test checklist.

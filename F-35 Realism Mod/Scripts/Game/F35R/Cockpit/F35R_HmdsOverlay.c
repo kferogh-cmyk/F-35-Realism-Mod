@@ -1,557 +1,496 @@
 //------------------------------------------------------------------------------------------------
-//! Gen III HMDS DCS overlay extending Driftusy's `COC_F35_HMD`.
-//! Adds SOFLAM laser target diamond + off-boresight cueing arrow, ballistic CCIP fall line &
-//! impact pipper, CCRP release countdown, HOBS air-target & MADL fused-track cueing, Gen III
-//! helmet integration, STOVL vertical-landing envelope cue, DCS telemetry readout, and priority
-//! RWR/G-LOC banners.
-//!
-//! Vanilla Driftusy jets (`F35R_GetFlightModel() == null`) bypass completely.
+//! Standalone DCS-level Gen III HMDS virtual HUD (vHUD) overlay driven directly by F35_EFM.
+//! Layout-backed (`F35R_HMDS_Overlay.layout`) with zero per-frame heap allocations:
+//!   - All widgets are resolved once via FindAnyWidget() in Init().
+//!   - Conformal CanvasWidget symbology (pitch ladder, FPM, AoA E-bracket, heading tape,
+//!     bank arc, STOVL hover drift velocity vector) uses pre-allocated draw command pools.
+//!   - Zero dependency on Driftusy's legacy COC_F35_HMD.
 //------------------------------------------------------------------------------------------------
-modded class COC_F35_HMD
+class F35R_HmdsOverlay
 {
-	//------------------------------------------------------------------------------------------------
-	//! Developer telemetry / control deck toggle (default OFF).
-	//! Bind action `F35_ToggleDebugTelemetry` (default keyboard F10; see Configs/System/chimeraInputCommon.conf
-	//! and Configs/System/keyBindingMenu.conf under Settings > Controls > F-35 DCS Realism).
-	protected bool m_bF35RDebugTelemetry;
-	protected bool m_bF35RDebugInit;
-	protected bool m_bF35RPrevDebugKey;
+	static const ResourceName LAYOUT_PATH = "{6B3B3C9200F35AD4}UI/layouts/F35R/F35R_HMDS_Overlay.layout";
+	static const int LINE_POOL = 96;
+	static const int TEXT_POOL = 24;
+	static const int C_GREEN = 0xEE38F57A;
+	static const int C_CYAN = 0xEE3DE0FF;
+	static const int C_AMBER = 0xEEFFB424;
+	static const int C_RED = 0xEEFF3434;
+
+	protected IEntity m_Owner;
+	protected F35EFM_ControllerComponent m_Efm;
+	protected F35R_SystemsManagerComponent m_Sys;
+	protected F35R_ElectricalBusComponent m_Bus;
+	protected F35R_ClickableCockpit m_Click;
+
+	protected Widget m_wRoot;
+	protected CanvasWidget m_wCanvas;
+	protected Widget m_wSpeedBox;
+	protected TextWidget m_wCas;
+	protected TextWidget m_wMach;
+	protected Widget m_wAltBox;
+	protected TextWidget m_wBaroAlt;
+	protected TextWidget m_wRadAlt;
+	protected TextWidget m_wVvi;
+	protected TextWidget m_wHeading;
+	protected TextWidget m_wAlpha;
+	protected TextWidget m_wGLoad;
+	protected TextWidget m_wModeFlap;
+	protected TextWidget m_wGearHook;
+	protected TextWidget m_wStovlCue;
+	protected TextWidget m_wWeaponArm;
+	protected PanelWidget m_wAlertBanner;
+	protected TextWidget m_wAlertText;
+	protected TextWidget m_wCursorBadge;
+	protected PanelWidget m_wTooltipBox;
+	protected TextWidget m_wTooltipText;
+
+	// Pre-allocated zero-allocation CanvasWidget draw command pools
+	protected ref array<ref CanvasWidgetCommand> m_aCmds = {};
+	protected ref array<ref LineDrawCommand> m_aLines = {};
+	protected ref array<ref TextDrawCommand> m_aTexts = {};
+	protected int m_iLineUsed;
+	protected int m_iTextUsed;
+	protected bool m_bBuilt;
+	protected float m_fBlink;
+	protected int m_iDeclutterMode;
 
 	//------------------------------------------------------------------------------------------------
-	protected bool F35R_IsDebugTelemetry()
+	void F35R_HmdsOverlay(IEntity owner, F35EFM_ControllerComponent efm, F35R_SystemsManagerComponent sys, F35R_ElectricalBusComponent bus)
 	{
-		if (!m_bF35RDebugInit)
-		{
-			m_bF35RDebugInit = true;
-			if (m_Flight)
-			{
-				F35R_FlightModelComponent fmInit = m_Flight.F35R_GetFlightModel();
-				if (fmInit)
-					m_bF35RDebugTelemetry = fmInit.DebugOverlayByDefault();
-			}
-		}
+		m_Owner = owner;
+		m_Efm = efm;
+		m_Sys = sys;
+		m_Bus = bus;
+		if (!System.IsConsoleApp())
+			BuildOverlay();
+	}
 
-		return m_bF35RDebugTelemetry;
+	void SetClickable(F35R_ClickableCockpit click)
+	{
+		m_Click = click;
+	}
+
+	void CycleDeclutter()
+	{
+		m_iDeclutterMode = (m_iDeclutterMode + 1) % 3;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected void F35R_PollDebugToggle()
+	protected void BuildOverlay()
 	{
-		if (!m_Flight || !m_Flight.F35R_GetFlightModel())
+		if (m_bBuilt || System.IsConsoleApp())
 			return;
-
-		MenuManager menus = GetGame().GetMenuManager();
-		if (menus && menus.IsAnyMenuOpen())
-		{
-			m_bF35RPrevDebugKey = true;
-			return;
-		}
-
-		bool down = false;
-		InputManager im = GetGame().GetInputManager();
-		if (im)
-		{
-			im.ActivateContext("F35R_DebugContext");
-			down = im.GetActionValue("F35_ToggleDebugTelemetry") > 0.5;
-		}
-
-		if (down && !m_bF35RPrevDebugKey)
-			m_bF35RDebugTelemetry = !m_bF35RDebugTelemetry;
-
-		m_bF35RPrevDebugKey = down;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	override void Update(float dt)
-	{
-		F35R_PollDebugToggle();
-		super.Update(dt);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	//! Hide Driftusy's bottom-right control/coach deck on DCS jets unless the developer debug
-	//! toggle is enabled. Vanilla Driftusy jets keep the stock behavior.
-	override protected void DeckDraw(float dt)
-	{
-		if (m_Flight && m_Flight.F35R_GetFlightModel() && !F35R_IsDebugTelemetry())
-		{
-			if (m_wDeck)
-				m_wDeck.SetVisible(false);
-
-			m_fCoachFade = 0;
-			m_fDeckTop = 0;
-			return;
-		}
-
-		super.DeckDraw(dt);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected bool CheckPilotHelmet(out bool isGen3)
-	{
-		isGen3 = false;
-		if (!m_Flight)
-			return false;
-
-		IEntity pilot = m_Flight.GetActivePilot();
-		if (!pilot)
-			return false;
-
-		EquipedLoadoutStorageComponent ls = EquipedLoadoutStorageComponent.Cast(pilot.FindComponent(EquipedLoadoutStorageComponent));
-		if (!ls)
-			return false;
-
-		IEntity head = ls.GetClothFromArea(LoadoutHeadCoverArea);
-		if (!head || !head.GetPrefabData())
-			return false;
-
-		string pName = head.GetPrefabData().GetPrefabName();
-		if (pName.Contains("Helmet_GenIII"))
-		{
-			isGen3 = true;
-			return true;
-		}
-
-		return pName.Contains("COC_F35_PilotHelmet");
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void DrawLaserSpotCue(WorkspaceWidget ws, BaseWorld world, F35R_EotsLaserComponent eots, float cx, float cy)
-	{
-		if (!eots || !eots.HasLaserSpot())
-			return;
-
-		vector spotPos = eots.GetLaserSpotPos();
-		vector sp = ws.ProjWorldToScreen(spotPos, world);
-		bool onScreen = sp[2] > 0 && sp[0] >= 30 && sp[0] <= m_fRefW - 30 && sp[1] >= 30 && sp[1] <= m_fRefH - 30;
-		if (onScreen)
-		{
-			float sx = sp[0];
-			float sy = sp[1];
-			Line(m_aSym, sx, sy - 11, sx + 11, sy, C_FRIEND, 2.0);
-			Line(m_aSym, sx + 11, sy, sx, sy + 11, C_FRIEND, 2.0);
-			Line(m_aSym, sx, sy + 11, sx - 11, sy, C_FRIEND, 2.0);
-			Line(m_aSym, sx - 11, sy, sx, sy - 11, C_FRIEND, 2.0);
-
-			float km = Math.Round(eots.GetLaserSpotRangeM() * 0.01) * 0.1;
-			Text(m_aSym, sx + 15, sy - 14, "LSR " + eots.GetLaserCodeString(), 13, C_FRIEND);
-			Text(m_aSym, sx + 15, sy + 2, string.Format("%1 KM", km), 12, C_FRIEND);
-			return;
-		}
-
-		vector dir2;
-		if (!ViewDirection(spotPos, dir2))
-			return;
-
-		float ax = cx + dir2[0] * 160.0;
-		float ay = cy + dir2[1] * 160.0;
-		float tx = ax + dir2[0] * 18.0;
-		float ty = ay + dir2[1] * 18.0;
-		float px = -dir2[1] * 8.0;
-		float py = dir2[0] * 8.0;
-
-		Line(m_aSym, ax, ay, tx, ty, C_FRIEND, 2.2);
-		Line(m_aSym, tx, ty, ax + dir2[0] * 6.0 + px, ay + dir2[1] * 6.0 + py, C_FRIEND, 2.0);
-		Line(m_aSym, tx, ty, ax + dir2[0] * 6.0 - px, ay + dir2[1] * 6.0 - py, C_FRIEND, 2.0);
-		Text(m_aSym, ax - 14, ay - 20, "LSR", 12, C_FRIEND);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void DrawWeaponCcipCcrp(WorkspaceWidget ws, BaseWorld world, IEntity owner, F35R_EotsLaserComponent eots, float cx, float cy)
-	{
-		if (!eots || m_Flight.m_bWeightOnWheels || !m_Flight.HasFlag(COC_F35_FlightComponent.F_MASTERARM) || !m_Weapons || m_Weapons.GetSelectedType() != COC_F35_WeaponsComponent.TYPE_BOMB)
-			return;
-
-		vector impactPos;
-		float tof = 0.0;
-		if (eots.ComputeBombCcip(impactPos, tof))
-		{
-			vector ip = ws.ProjWorldToScreen(impactPos, world);
-			if (ip[2] > 0 && ip[0] >= 10 && ip[0] <= m_fRefW - 10 && ip[1] >= 10 && ip[1] <= m_fRefH - 10)
-			{
-				Circle(m_aSym, ip[0], ip[1], 10.0, C_MAIN, 1.8, 12);
-				Line(m_aSym, ip[0] - 2, ip[1], ip[0] + 2, ip[1], C_MAIN, 2.0);
-
-				vector vel = m_Flight.GetVelocity();
-				if (vel.Length() > 15.0)
-				{
-					vector eye = owner.CoordToParent(Vector(0, 2.9, 6.1));
-					vector fpm = ws.ProjWorldToScreen(eye + vel.Normalized() * 2000.0, world);
-					if (fpm[2] > 0)
-						Line(m_aSym, fpm[0], fpm[1], ip[0], ip[1], C_DIM, 1.4);
-				}
-			}
-		}
-
-		if (!eots.HasLaserSpot())
-			return;
-
-		float ttr = 0.0;
-		float sr = 0.0;
-		if (!eots.ComputeCcrpCue(eots.GetLaserSpotPos(), ttr, sr))
-			return;
-
-		int ccrpCol = C_MAIN;
-		string ccrpTxt = string.Format("CCRP TTR: %1 S", Math.Round(ttr * 10.0) * 0.1);
-		if (ttr <= 1.5 && ttr >= -1.0)
-		{
-			ccrpCol = C_WARN;
-			ccrpTxt = "CCRP RELEASE";
-		}
-		Text(m_aSym, cx - 58, cy + 128, ccrpTxt, 16, ccrpCol);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void DrawHobsLockCue(WorkspaceWidget ws, BaseWorld world, IEntity owner, float cx, float cy)
-	{
-		if (!m_Weapons || !m_Weapons.m_LockTarget || m_Weapons.IsGroundLock())
-			return;
-
-		int wType = m_Weapons.GetSelectedType();
-		if (!m_Flight.HasFlag(COC_F35_FlightComponent.F_MASTERARM) || (wType != COC_F35_WeaponsComponent.TYPE_IR && wType != COC_F35_WeaponsComponent.TYPE_RADAR))
-			return;
-
-		vector ownPos = owner.GetOrigin();
-		vector ownFwd = owner.VectorToParent(vector.Forward);
-		vector tPos = m_Weapons.m_LockTarget.GetOrigin();
-		vector toT = tPos - ownPos;
-		float tDist = toT.Length();
-		if (tDist <= 1.0)
-			return;
-
-		float offNoseDeg = Math.Acos(Math.Clamp(vector.Dot(toT * (1.0 / tDist), ownFwd), -1.0, 1.0)) * Math.RAD2DEG;
-		int tCol = C_WARN;
-		string lTag = "TRK";
-		if (m_Weapons.HasLock())
-		{
-			tCol = C_RED;
-			lTag = "LOCK";
-		}
-
-		vector tp = ws.ProjWorldToScreen(tPos, world);
-		if (tp[2] > 0 && tp[0] >= 36 && tp[0] <= m_fRefW - 36 && tp[1] >= 36 && tp[1] <= m_fRefH - 36)
-		{
-			if (offNoseDeg > 18.0)
-			{
-				vector bs = ws.ProjWorldToScreen(ownPos + ownFwd * 2000.0, world);
-				if (bs[2] > 0)
-					Line(m_aSym, bs[0], bs[1], tp[0], tp[1], C_DIM, 1.4);
-				Text(m_aSym, tp[0] + 18, tp[1] - 22, string.Format("HOBS %1", Math.Round(offNoseDeg)), 12, tCol);
-			}
-			Line(m_aSym, tp[0], tp[1] - 14, tp[0] + 14, tp[1], tCol, 2.2);
-			Line(m_aSym, tp[0] + 14, tp[1], tp[0], tp[1] + 14, tCol, 2.2);
-			Line(m_aSym, tp[0], tp[1] + 14, tp[0] - 14, tp[1], tCol, 2.2);
-			Line(m_aSym, tp[0] - 14, tp[1], tp[0], tp[1] - 14, tCol, 2.2);
-			Text(m_aSym, tp[0] + 18, tp[1] - 6, string.Format("%1 %2KM", lTag, Math.Round(tDist * 0.01) * 0.1), 12, tCol);
-			return;
-		}
-
-		vector d2;
-		if (!ViewDirection(tPos, d2))
-			return;
-
-		float ax = cx + d2[0] * 190.0;
-		float ay = cy + d2[1] * 190.0;
-		float tipX = ax + d2[0] * 20.0;
-		float tipY = ay + d2[1] * 20.0;
-		float px = -d2[1] * 9.0;
-		float py = d2[0] * 9.0;
-		Line(m_aSym, ax, ay, tipX, tipY, tCol, 2.4);
-		Line(m_aSym, tipX, tipY, ax + d2[0] * 6.0 + px, ay + d2[1] * 6.0 + py, tCol, 2.2);
-		Line(m_aSym, tipX, tipY, ax + d2[0] * 6.0 - px, ay + d2[1] * 6.0 - py, tCol, 2.2);
-		Text(m_aSym, ax - 22, ay - 22, string.Format("%1 %2", lTag, Math.Round(offNoseDeg)), 12, tCol);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void DrawSecondaryAirTracks(WorkspaceWidget ws, BaseWorld world, IEntity owner, F35R_SensorSuiteComponent sens)
-	{
-		if (!sens)
-			return;
-
-		vector ownPos = owner.GetOrigin();
-		int drawn = 0;
-		array<ref RDF_RadarTrack> rTracks = sens.GetTracks();
-		if (rTracks)
-		{
-			foreach (RDF_RadarTrack rt : rTracks)
-			{
-				if (drawn >= 6)
-					break;
-				if (!rt)
-					continue;
-				vector rp = rt.m_FilteredPosition;
-				if (rp[1] <= world.GetSurfaceY(rp[0], rp[2]) + 12.0 || vector.Distance(ownPos, rp) > 25000.0)
-					continue;
-				vector spR = ws.ProjWorldToScreen(rp, world);
-				if (spR[2] > 0 && spR[0] >= 28 && spR[0] <= m_fRefW - 28 && spR[1] >= 28 && spR[1] <= m_fRefH - 28)
-				{
-					Line(m_aSym, spR[0], spR[1] - 8, spR[0] + 8, spR[1], C_WARN, 1.5);
-					Line(m_aSym, spR[0] + 8, spR[1], spR[0], spR[1] + 8, C_WARN, 1.5);
-					Line(m_aSym, spR[0], spR[1] + 8, spR[0] - 8, spR[1], C_WARN, 1.5);
-					Line(m_aSym, spR[0] - 8, spR[1], spR[0], spR[1] - 8, C_WARN, 1.5);
-					Text(m_aSym, spR[0] + 10, spR[1] - 6, "RDR", 10, C_WARN);
-					drawn++;
-				}
-			}
-		}
-
-		array<ref RDF_RadarDatalinkTrack> mTracks = sens.GetMadlTracks();
-		if (mTracks)
-		{
-			foreach (RDF_RadarDatalinkTrack mt : mTracks)
-			{
-				if (drawn >= 6)
-					break;
-				if (!mt)
-					continue;
-				vector mp = mt.m_WorldPos;
-				if (mp[1] <= world.GetSurfaceY(mp[0], mp[2]) + 12.0 || vector.Distance(ownPos, mp) > 25000.0)
-					continue;
-				vector spM = ws.ProjWorldToScreen(mp, world);
-				if (spM[2] > 0 && spM[0] >= 28 && spM[0] <= m_fRefW - 28 && spM[1] >= 28 && spM[1] <= m_fRefH - 28)
-				{
-					Line(m_aSym, spM[0], spM[1] - 8, spM[0] + 8, spM[1] + 6, C_FRIEND, 1.5);
-					Line(m_aSym, spM[0] + 8, spM[1] + 6, spM[0] - 8, spM[1] + 6, C_FRIEND, 1.5);
-					Line(m_aSym, spM[0] - 8, spM[1] + 6, spM[0], spM[1] - 8, C_FRIEND, 1.5);
-					Text(m_aSym, spM[0] + 10, spM[1] - 6, "MDL", 10, C_FRIEND);
-					drawn++;
-				}
-			}
-		}
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void DrawPaAoABracket(WorkspaceWidget ws, BaseWorld world, IEntity owner, F35R_FlightModelComponent fm)
-	{
-		if (fm.GetClawMode() != 2 || m_Flight.m_bWeightOnWheels || m_Flight.m_fGearAnim >= 0.5)
-			return;
-
-		vector velPa = m_Flight.GetVelocity();
-		if (velPa.Length() <= 15.0)
-			return;
-
-		vector eyePa = owner.CoordToParent(Vector(0, 2.9, 6.1));
-		vector fpmPa = ws.ProjWorldToScreen(eyePa + velPa.Normalized() * 2000.0, world);
-		if (fpmPa[2] <= 0)
-			return;
-
-		float fx = fpmPa[0];
-		float fy = fpmPa[1];
-		float onSpeedDeg = fm.GetOnSpeedAoADeg();
-		float aoaNowDeg = m_Flight.m_fAoA * Math.RAD2DEG;
-		float brY = fy + Math.Clamp((onSpeedDeg - aoaNowDeg) * 9.0, -95.0, 95.0);
-		float brX = fx - 38.0;
-
-		Line(m_aSym, brX, brY - 14, brX, brY + 14, C_MAIN, 2.0);
-		Line(m_aSym, brX, brY - 14, brX + 9, brY - 14, C_MAIN, 2.0);
-		Line(m_aSym, brX, brY, brX + 7, brY, C_MAIN, 2.0);
-		Line(m_aSym, brX, brY + 14, brX + 9, brY + 14, C_MAIN, 2.0);
-
-		if (aoaNowDeg > onSpeedDeg + 1.5)
-			Text(m_aSym, brX - 18, fy - 12, "^", 18, C_WARN);
-		else if (aoaNowDeg < onSpeedDeg - 1.5)
-			Text(m_aSym, brX - 18, fy - 12, "v", 18, C_FRIEND);
-		else
-			Text(m_aSym, brX - 18, fy - 12, "O", 16, C_MAIN);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void DrawDcsTelemetry(F35R_FlightModelComponent fm, F35R_SystemsManagerComponent sysH, F35R_SensorSuiteComponent sens, F35R_PhysiologyComponent phys, float cx, float cy)
-	{
-		int clawMode = fm.GetClawMode();
-
-		// Bottom-left DCS flight telemetry strip is a developer overlay: hidden by default so the
-		// cockpit stays clean (real readouts live on the PCD/HMDS/cockpit panel). Toggle with
-		// F35_ToggleDebugTelemetry (default F10) or the DebugOverlayByDefault prefab attribute.
-		if (F35R_IsDebugTelemetry())
-		{
-			if (m_Flight.m_fStovlBlend > 0.05 || m_Flight.m_fGearAnim < 0.5)
-			{
-				float marginKn = fm.GetHoverThrustMargin() * 0.001;
-				if (marginKn < 0.0)
-					Text(m_aSym, 48, m_fRefH - 120, string.Format("VL OVWT - SRVL  %1 kN", Math.Round(marginKn)), 16, C_RED);
-				else
-					Text(m_aSym, 48, m_fRefH - 120, string.Format("VL OK  +%1 kN", Math.Round(marginKn)), 16, C_MAIN);
-			}
-
-			float telX = 48.0;
-			float telY = cy - 72.0;
-			Text(m_aSym, telX, telY, string.Format("M %1", Math.Round(fm.GetMach() * 100.0) * 0.01), 15, C_MAIN);
-			Text(m_aSym, telX, telY + 20, string.Format("CAS %1", Math.Round(fm.GetCasKts())), 15, C_MAIN);
-			Text(m_aSym, telX, telY + 40, string.Format("AOA %1", Math.Round(m_Flight.m_fAoA * Math.RAD2DEG * 10.0) * 0.1), 15, C_MAIN);
-			Text(m_aSym, telX, telY + 60, string.Format("G %1 / +%2", Math.Round(m_Flight.m_fG * 10.0) * 0.1, Math.Round(fm.GetActiveGLimit() * 10.0) * 0.1), 15, C_MAIN);
-
-			string clawStr = "UA";
-			if (clawMode == 0) clawStr = "GND";
-			else if (clawMode == 2) clawStr = "PA";
-			else if (clawMode == 3) clawStr = "STOVL";
-			else if (clawMode == 4) clawStr = "PRO";
-
-			int clawCol = C_MAIN;
-			if (fm.IsGLimiting() && m_fBlink < 0.5) { clawStr = clawStr + " G-LIM"; clawCol = C_WARN; }
-			else if (fm.IsAoALimiting() && m_fBlink < 0.5) { clawStr = clawStr + " AOA-LIM"; clawCol = C_WARN; }
-			Text(m_aSym, telX, telY + 84, "CLAW: " + clawStr, 14, clawCol);
-
-			int thrStage = m_Flight.F35R_GetThrottleStage();
-			string thrStr = "IDLE";
-			int thrCol = C_DIM;
-			if (thrStage == 1) { thrStr = string.Format("DRY %1%%", Math.Round(Math.Clamp(m_Flight.m_fThrottleLever, 0.0, 1.0) * 100.0)); thrCol = C_MAIN; }
-			else if (thrStage == 2) { thrStr = "MIL DET"; thrCol = C_MAIN; }
-			else if (thrStage >= 3) { thrStr = string.Format("AB %1", thrStage - 2); thrCol = C_WARN; }
-			Text(m_aSym, telX, telY + 104, "THR: " + thrStr, 14, thrCol);
-
-			float wDir = Math.Round(fm.GetWindDirDeg());
-			while (wDir < 0.0) wDir += 360.0;
-			while (wDir >= 360.0) wDir -= 360.0;
-			Text(m_aSym, telX, telY + 124, string.Format("WND: %1/%2 KT", wDir, Math.Round(fm.GetWindKts())), 13, C_DIM);
-
-			if (clawMode == 1 && !m_Flight.m_bWeightOnWheels)
-			{
-				float psVal = Math.Round(fm.GetSpecificExcessPower());
-				if (psVal < 0.0)
-					Text(m_aSym, telX, telY + 144, string.Format("PS %1", psVal), 13, C_WARN);
-				else
-					Text(m_aSym, telX, telY + 144, string.Format("PS +%1", psVal), 13, C_MAIN);
-			}
-
-			if (m_Flight.m_fStovlBlend > 0.02)
-			{
-				Text(m_aSym, telX, telY + 164, string.Format("NZL %1 FAN %2%%", Math.Round(fm.GetNozzleAngleDeg()), Math.Round(fm.GetLiftFanAuthority() * 100.0)), 13, C_DIM);
-				float lfKn = Math.Round(fm.GetLiftFanThrustN() * 0.01) * 0.1;
-				float bsmKn = Math.Round(fm.Get3BsmThrustN() * 0.01) * 0.1;
-				float rpL = Math.Round(fm.GetRollPostThrustLN() * 0.01) * 0.1;
-				float rpR = Math.Round(fm.GetRollPostThrustRN() * 0.01) * 0.1;
-				Text(m_aSym, telX, telY + 184, string.Format("LF %1 3B %2 RP %3/%4", lfKn, bsmKn, rpL, rpR), 12, C_DIM);
-			}
-			Text(m_aSym, telX, telY + 204, string.Format("CG %1%% MAC", Math.Round(fm.GetCgMacPct() * 10.0) * 0.1), 12, C_DIM);
-		}
-
-		// Operational warnings stay active in both modes.
-		if (sysH && (sysH.GetActiveCautions() & F35R_SystemsManagerComponent.CAUT_BINGO) != 0 && m_fBlink < 0.5)
-			Text(m_aSym, cx - 48, 152, "BINGO FUEL", 18, C_WARN);
-
-		if (sens && sens.GetMaxRwrLevel() >= 3 && m_fBlink < 0.5)
-			Text(m_aSym, cx - 50, 96, "RWR LOCK", 22, C_RED);
-		else if (sens && sens.GetMaxRwrLevel() == 2 && m_fBlink < 0.5)
-			Text(m_aSym, cx - 44, 96, "RWR TRK", 20, C_WARN);
-
-		if (phys && phys.IsGLoc())
-			Text(m_aSym, cx - 40, cy - 10, "G-LOC", 26, C_RED);
-		else if (phys && phys.GetHypoxia() > 0.25)
-			Text(m_aSym, cx - 44, 124, "HYPOXIA", 18, C_WARN);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	//! Session 2: compact DCS hover tooltip + debug hotspot wireframe markers.
-	//! Tooltip appears only while cursor mode is active and hovering an interactive control.
-	//! Hitbox/PCD corner markers appear only when Session 1's debug telemetry toggle is ON.
-	protected void DrawClickableCockpitHud(WorkspaceWidget ws, BaseWorld world, IEntity owner, F35R_SystemsManagerComponent sysH, float cx, float cy)
-	{
-		F35R_ClickableCockpit click = sysH.GetClickableCockpit();
-		if (click && click.HasHover() && click.IsCursorMode())
-		{
-			int mx = 0;
-			int my = 0;
-			WidgetManager.GetMousePos(mx, my);
-			float mxF = mx;
-			float myF = my;
-			float tx = ws.DPIUnscale(mxF) + 16.0;
-			float ty = ws.DPIUnscale(myF) - 22.0;
-			if (tx < 20.0) tx = 20.0;
-			if (tx > m_fRefW - 260.0) tx = m_fRefW - 260.0;
-			if (ty < 28.0) ty = 28.0;
-			if (ty > m_fRefH - 40.0) ty = m_fRefH - 40.0;
-
-			string txt = "[" + click.GetHoverLabel() + "] - " + click.GetHoverState();
-			Line(m_aSym, tx - 6.0, ty - 4.0, tx + 190.0, ty - 4.0, C_DIM, 1.0);
-			Text(m_aSym, tx, ty, txt, 13, C_MAIN);
-		}
-
-		if (!F35R_IsDebugTelemetry())
-			return;
-
-		// PCD quad wireframe (exact exported corner manifest)
-		vector pTL = ws.ProjWorldToScreen(owner.CoordToParent(F35R_CockpitHotspots.PCD_TL), world);
-		vector pTR = ws.ProjWorldToScreen(owner.CoordToParent(F35R_CockpitHotspots.PCD_TR), world);
-		vector pBR = ws.ProjWorldToScreen(owner.CoordToParent(F35R_CockpitHotspots.PCD_BR), world);
-		vector pBL = ws.ProjWorldToScreen(owner.CoordToParent(F35R_CockpitHotspots.PCD_BL), world);
-		if (pTL[2] > 0 && pTR[2] > 0 && pBR[2] > 0 && pBL[2] > 0)
-		{
-			Line(m_aSym, pTL[0], pTL[1], pTR[0], pTR[1], C_FRIEND, 1.2);
-			Line(m_aSym, pTR[0], pTR[1], pBR[0], pBR[1], C_FRIEND, 1.2);
-			Line(m_aSym, pBR[0], pBR[1], pBL[0], pBL[1], C_FRIEND, 1.2);
-			Line(m_aSym, pBL[0], pBL[1], pTL[0], pTL[1], C_FRIEND, 1.2);
-		}
-
-		int hovered = -1;
-		if (click)
-			hovered = click.GetHoverId();
-		for (int i = 0; i < F35R_CockpitHotspots.COUNT; i++)
-		{
-			vector sp = ws.ProjWorldToScreen(owner.CoordToParent(F35R_CockpitHotspots.PosOf(i)), world);
-			if (sp[2] <= 0 || sp[0] < 8.0 || sp[0] > m_fRefW - 8.0 || sp[1] < 8.0 || sp[1] > m_fRefH - 8.0)
-				continue;
-
-			int col = C_DIM;
-			if (i == hovered)
-				col = C_WARN;
-
-			Line(m_aSym, sp[0] - 6.0, sp[1], sp[0] + 6.0, sp[1], col, 1.2);
-			Line(m_aSym, sp[0], sp[1] - 6.0, sp[0], sp[1] + 6.0, col, 1.2);
-		}
-	}
-
-	//------------------------------------------------------------------------------------------------
-	override protected void DrawSymbology()
-	{
-		super.DrawSymbology();
-
-		if (!m_Flight || !m_wSym)
-			return;
-
-		F35R_FlightModelComponent fm = m_Flight.F35R_GetFlightModel();
-		if (!fm)
-			return;
-
-		IEntity owner = m_Flight.GetOwner();
-		if (!owner)
-			return;
-
 		WorkspaceWidget ws = GetGame().GetWorkspace();
-		BaseWorld world = owner.GetWorld();
-		if (!ws || !world)
+		if (!ws)
 			return;
 
-		F35R_EotsLaserComponent eots = m_Flight.F35R_GetEots();
-		F35R_SensorSuiteComponent sens = m_Flight.F35R_GetSensors();
-		F35R_PhysiologyComponent phys = m_Flight.F35R_GetPhysiology();
-		F35R_SystemsManagerComponent sysH = m_Flight.F35R_GetSystems();
+		m_wRoot = ws.CreateWidgets(LAYOUT_PATH);
+		if (!m_wRoot)
+			return;
 
-		float cx = m_fRefW * 0.5;
-		float cy = m_fRefH * 0.5;
+		Widget rootNamed = m_wRoot.FindAnyWidget("HMDS_Root");
+		if (rootNamed)
+			m_wRoot = rootNamed;
 
-		bool isGen3Helmet = false;
-		bool wearsF35Helmet = CheckPilotHelmet(isGen3Helmet);
-		bool hobsAllowed = true;
-		if (sysH && sysH.RequiresHmdsHelmet() && !wearsF35Helmet)
-			hobsAllowed = false;
+		m_wCanvas = CanvasWidget.Cast(m_wRoot.FindAnyWidget("HMDS_Canvas"));
+		m_wSpeedBox = m_wRoot.FindAnyWidget("HMDS_SpeedBox");
+		m_wCas = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_CasValue"));
+		m_wMach = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_MachValue"));
+		m_wAltBox = m_wRoot.FindAnyWidget("HMDS_AltBox");
+		m_wBaroAlt = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_BaroAltValue"));
+		m_wRadAlt = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_RadAltValue"));
+		m_wVvi = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_VviValue"));
+		m_wHeading = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_HeadingValue"));
+		m_wAlpha = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_AlphaValue"));
+		m_wGLoad = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_GLoadValue"));
+		m_wModeFlap = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_ModeFlapValue"));
+		m_wGearHook = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_GearHookValue"));
+		m_wStovlCue = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_StovlCueValue"));
+		m_wWeaponArm = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_WeaponArmValue"));
+		m_wAlertBanner = PanelWidget.Cast(m_wRoot.FindAnyWidget("HMDS_MasterAlertBanner"));
+		m_wAlertText = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_MasterAlertText"));
+		m_wCursorBadge = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_CursorModeBadge"));
+		m_wTooltipBox = PanelWidget.Cast(m_wRoot.FindAnyWidget("HMDS_TooltipBox"));
+		m_wTooltipText = TextWidget.Cast(m_wRoot.FindAnyWidget("HMDS_TooltipText"));
 
-		if (isGen3Helmet)
-			Text(m_aSym, m_fRefW - 124, 48, "HMDS III", 13, C_FRIEND);
-		else if (!hobsAllowed)
-			Text(m_aSym, cx - 64, 72, "NO HMDS HELMET", 14, C_WARN);
-
-		DrawLaserSpotCue(ws, world, eots, cx, cy);
-		DrawWeaponCcipCcrp(ws, world, owner, eots, cx, cy);
-		if (hobsAllowed && !m_Flight.m_bWeightOnWheels)
+		// Pre-allocate draw command pools once (ZERO heap allocations during Update)
+		for (int i = 0; i < LINE_POOL; i++)
 		{
-			DrawHobsLockCue(ws, world, owner, cx, cy);
-			DrawSecondaryAirTracks(ws, world, owner, sens);
+			LineDrawCommand lc = new LineDrawCommand();
+			lc.m_iColor = 0;
+			lc.m_fWidth = 2.0;
+			lc.m_Vertices = new array<float>();
+			lc.m_Vertices.Insert(0.0);
+			lc.m_Vertices.Insert(0.0);
+			lc.m_Vertices.Insert(0.0);
+			lc.m_Vertices.Insert(0.0);
+			m_aLines.Insert(lc);
+			m_aCmds.Insert(lc);
 		}
-		DrawPaAoABracket(ws, world, owner, fm);
-		DrawDcsTelemetry(fm, sysH, sens, phys, cx, cy);
-		DrawClickableCockpitHud(ws, world, owner, sysH, cx, cy);
+		for (int j = 0; j < TEXT_POOL; j++)
+		{
+			TextDrawCommand tc = new TextDrawCommand();
+			tc.m_iColor = 0;
+			tc.m_sText = "";
+			tc.m_fSize = 14.0;
+			m_aTexts.Insert(tc);
+			m_aCmds.Insert(tc);
+		}
 
-		m_wSym.SetDrawCommands(m_aSym);
+		if (m_wCanvas)
+			m_wCanvas.SetDrawCommands(m_aCmds);
+
+		m_wRoot.SetVisible(false);
+		m_bBuilt = true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void Destroy()
+	{
+		if (m_wRoot)
+			m_wRoot.RemoveFromHierarchy();
+		m_wRoot = null;
+		m_wCanvas = null;
+		m_aCmds.Clear();
+		m_aLines.Clear();
+		m_aTexts.Clear();
+		m_bBuilt = false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void BeginCanvas()
+	{
+		m_iLineUsed = 0;
+		m_iTextUsed = 0;
+	}
+
+	protected void DrawLine(float x0, float y0, float x1, float y1, int col, float width = 2.0)
+	{
+		if (m_iLineUsed >= LINE_POOL)
+			return;
+		LineDrawCommand lc = m_aLines[m_iLineUsed];
+		lc.m_Vertices[0] = x0;
+		lc.m_Vertices[1] = y0;
+		lc.m_Vertices[2] = x1;
+		lc.m_Vertices[3] = y1;
+		lc.m_iColor = col;
+		lc.m_fWidth = width;
+		m_iLineUsed++;
+	}
+
+	protected void DrawText(float x, float y, string txt, int col, float size = 14.0)
+	{
+		if (m_iTextUsed >= TEXT_POOL)
+			return;
+		TextDrawCommand tc = m_aTexts[m_iTextUsed];
+		tc.m_Position = Vector(x, y, 0.0);
+		tc.m_sText = txt;
+		tc.m_iColor = col;
+		tc.m_fSize = size;
+		m_iTextUsed++;
+	}
+
+	protected void EndCanvas()
+	{
+		for (int i = m_iLineUsed; i < LINE_POOL; i++)
+			m_aLines[i].m_iColor = 0;
+		for (int j = m_iTextUsed; j < TEXT_POOL; j++)
+		{
+			m_aTexts[j].m_iColor = 0;
+			m_aTexts[j].m_sText = "";
+		}
+		if (m_wCanvas)
+			m_wCanvas.SetDrawCommands(m_aCmds);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void Update(float dt)
+	{
+		if (!m_bBuilt || !m_wRoot || !m_Efm || !m_Sys || System.IsConsoleApp())
+			return;
+
+		bool localPilot = m_Efm.IsLocalPlayerPilot();
+		bool powered = m_Bus && m_Bus.IsBootComplete();
+		bool show = localPilot && powered && !IsThirdPerson();
+		m_wRoot.SetVisible(show);
+		if (!show)
+			return;
+
+		F35EFM_TelemetryState tel = m_Efm.GetTelemetry();
+		if (!tel)
+			return;
+
+		m_fBlink += dt;
+		bool blinkOn = Math.Mod(m_fBlink, 0.5) < 0.25;
+
+		// Check Alt+H declutter hotkey
+		InputManager im = GetGame().GetInputManager();
+		if (im && im.GetActionValue("F35R_CycleHmdMode") > 0.5)
+			CycleDeclutter();
+
+		float casKt = tel.m_fCASMs * 1.943844;
+		float altFt = tel.m_fAltitudeMSLM * 3.28084;
+		float raltFt = tel.m_fAltitudeAGLM * 3.28084;
+		float vviFpm = tel.m_fVelWorldY * 196.8504;
+		float hdgDeg = tel.m_fHeadingDeg;
+		if (hdgDeg < 0.0)
+			hdgDeg += 360.0;
+
+		if (m_wCas)
+			m_wCas.SetText(Math.Round(casKt).ToString());
+		if (m_wMach)
+			m_wMach.SetText("M " + tel.m_fMach.ToString(4, 2));
+		if (m_wBaroAlt)
+			m_wBaroAlt.SetText(Math.Round(altFt).ToString());
+		if (m_wRadAlt)
+		{
+			if (raltFt < 5000.0)
+				m_wRadAlt.SetText("R " + Math.Round(raltFt).ToString());
+			else
+				m_wRadAlt.SetText("");
+		}
+		if (m_wVvi)
+			m_wVvi.SetText("VV " + Math.Round(vviFpm).ToString());
+		if (m_wHeading)
+			m_wHeading.SetText(Math.Round(hdgDeg).ToString());
+		if (m_wAlpha)
+			m_wAlpha.SetText("AOA " + tel.m_fAlphaDeg.ToString(4, 1));
+		if (m_wGLoad)
+			m_wGLoad.SetText(tel.m_fNz.ToString(3, 1) + " G");
+
+		if (m_wModeFlap)
+		{
+			string modeStr = "CTOL NORM";
+			if (tel.m_iClawMode == 1)
+				modeStr = "PA APPR";
+			else if (tel.m_iClawMode == 2)
+				modeStr = "STOVL UCL";
+			else if (tel.m_iClawMode == 3)
+				modeStr = "DIRECT";
+			m_wModeFlap.SetText(modeStr);
+		}
+
+		if (m_wGearHook)
+		{
+			string gStr = "GEAR UP";
+			if (tel.m_fGearAnim01 >= 0.98)
+				gStr = "3 GREEN";
+			else if (tel.m_fGearAnim01 > 0.02)
+				gStr = "GEAR TRNS";
+			if (m_Efm.IsParkingBrakeOn() && tel.m_bWeightOnWheels)
+				gStr = gStr + " BRK";
+			m_wGearHook.SetText(gStr);
+		}
+
+		if (m_wStovlCue)
+		{
+			string fanStr = "OFF";
+			if (tel.m_fLiftFanDoor01 > 0.15)
+				fanStr = Math.Round(tel.m_fLiftFanThrustN * 0.001).ToString() + "kN";
+			m_wStovlCue.SetText("NOZ " + Math.Round(tel.m_fNozzleDeg).ToString() + "  FAN " + fanStr);
+		}
+
+		if (m_wWeaponArm)
+		{
+			if (m_Sys.IsMasterArmOn())
+			{
+				m_wWeaponArm.SetText("MASTER ARM");
+				m_wWeaponArm.SetColorInt(C_RED);
+			}
+			else
+			{
+				m_wWeaponArm.SetText("SAFE");
+				m_wWeaponArm.SetColorInt(C_GREEN);
+			}
+		}
+
+		// Master Caution / Warning flashing banner
+		if (m_wAlertBanner && m_wAlertText)
+		{
+			bool hasWarn = m_Sys.HasMasterWarning();
+			bool hasCaut = m_Sys.HasUnackedCaution();
+			if (hasWarn && blinkOn)
+			{
+				m_wAlertBanner.SetVisible(true);
+				m_wAlertBanner.SetColorInt(0xD8D02018);
+				m_wAlertText.SetText(m_Sys.GetPrimaryAlertText());
+			}
+			else if (hasCaut && blinkOn)
+			{
+				m_wAlertBanner.SetVisible(true);
+				m_wAlertBanner.SetColorInt(0xD8C88210);
+				m_wAlertText.SetText(m_Sys.GetPrimaryAlertText());
+			}
+			else
+			{
+				m_wAlertBanner.SetVisible(false);
+			}
+		}
+
+		// Interactive cursor badge & hover tooltip
+		bool curOn = m_Click && m_Click.IsCursorMode();
+		if (m_wCursorBadge)
+			m_wCursorBadge.SetVisible(curOn);
+		if (m_wTooltipBox && m_wTooltipText)
+		{
+			string tip = "";
+			if (curOn && m_Click)
+				tip = m_Click.GetHoverTooltip();
+			bool showTip = tip != "";
+			m_wTooltipBox.SetVisible(showTip);
+			if (showTip)
+				m_wTooltipText.SetText(tip);
+		}
+
+		// Conformal CanvasWidget symbology
+		DrawSymbology(tel, casKt, hdgDeg);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void DrawSymbology(F35EFM_TelemetryState tel, float casKt, float hdgDeg)
+	{
+		if (!m_wCanvas)
+			return;
+
+		float w = 1920.0;
+		float h = 1080.0;
+		WorkspaceWidget ws = GetGame().GetWorkspace();
+		if (ws)
+		{
+			float sw;
+			float sh;
+			ws.GetScreenSize(sw, sh);
+			if (sw > 100 && sh > 100)
+			{
+				w = sw;
+				h = sh;
+			}
+		}
+
+		float cx = w * 0.5;
+		float cy = h * 0.5;
+		float pxPerDeg = h * 0.015;
+
+		BeginCanvas();
+
+		// 1. Watermark boresight cross
+		DrawLine(cx - 12.0, cy, cx - 4.0, cy, C_GREEN, 2.0);
+		DrawLine(cx + 4.0, cy, cx + 12.0, cy, C_GREEN, 2.0);
+		DrawLine(cx, cy - 10.0, cx, cy - 3.0, C_GREEN, 2.0);
+
+		// 2. Roll-stabilized pitch ladder & horizon line
+		float bankRad = tel.m_fRollDeg * Math.DEG2RAD;
+		float cosB = Math.Cos(bankRad);
+		float sinB = Math.Sin(bankRad);
+
+		float pitchOff = tel.m_fPitchDeg * pxPerDeg;
+		float hLen = 190.0;
+		DrawRotLine(cx, cy, cosB, sinB, -hLen, pitchOff, -42.0, pitchOff, C_GREEN, 2.5);
+		DrawRotLine(cx, cy, cosB, sinB, 42.0, pitchOff, hLen, pitchOff, C_GREEN, 2.5);
+
+		if (m_iDeclutterMode < 2)
+		{
+			for (int rung = -30; rung <= 30; rung += 5)
+			{
+				if (rung == 0)
+					continue;
+				float ry = (tel.m_fPitchDeg - rung) * pxPerDeg;
+				if (Math.AbsFloat(ry) > h * 0.30)
+					continue;
+				float rLen = 78.0;
+				float tick = 12.0;
+				if (rung < 0)
+					tick = -12.0;
+				// Left & right ladder bars
+				DrawRotLine(cx, cy, cosB, sinB, -rLen, ry, -34.0, ry, C_GREEN, 1.8);
+				DrawRotLine(cx, cy, cosB, sinB, -rLen, ry, -rLen, ry + tick, C_GREEN, 1.8);
+				DrawRotLine(cx, cy, cosB, sinB, 34.0, ry, rLen, ry, C_GREEN, 1.8);
+				DrawRotLine(cx, cy, cosB, sinB, rLen, ry, rLen, ry + tick, C_GREEN, 1.8);
+			}
+		}
+
+		// 3. Flight Path Marker (FPM) or STOVL Hover Drift Velocity Vector
+		bool stovlHover = tel.m_fNozzleDeg > 30.0 || (m_Efm.IsStovlModeCmd() && casKt < 65.0);
+		if (stovlHover)
+		{
+			// Hover velocity cross + drift vector (scaled 1 kt -> 6 px)
+			float fwdKt = tel.m_fVelBodyZ * 1.943844;
+			float rightKt = tel.m_fVelBodyX * 1.943844;
+			float vx = Math.Clamp(rightKt * 6.0, -140.0, 140.0);
+			float vy = Math.Clamp(-fwdKt * 6.0, -140.0, 140.0);
+			DrawLine(cx - 10.0, cy, cx + 10.0, cy, C_CYAN, 2.0);
+			DrawLine(cx, cy - 10.0, cx, cy + 10.0, C_CYAN, 2.0);
+			DrawLine(cx, cy, cx + vx, cy + vy, C_CYAN, 2.5);
+			DrawLine(cx + vx - 6.0, cy + vy - 6.0, cx + vx + 6.0, cy + vy + 6.0, C_CYAN, 2.0);
+			DrawLine(cx + vx - 6.0, cy + vy + 6.0, cx + vx + 6.0, cy + vy - 6.0, C_CYAN, 2.0);
+			DrawText(cx + 120.0, cy + 115.0, "STOVL HVR", C_CYAN, 15.0);
+		}
+		else
+		{
+			float fpmX = cx + Math.Clamp(tel.m_fBetaDeg * pxPerDeg, -180.0, 180.0);
+			float fpmY = cy + Math.Clamp(tel.m_fAlphaDeg * pxPerDeg * 0.6, -180.0, 180.0);
+			// FPM circle (octagonal) + wings + top fin
+			DrawLine(fpmX - 8.0, fpmY, fpmX - 24.0, fpmY, C_GREEN, 2.2);
+			DrawLine(fpmX + 8.0, fpmY, fpmX + 24.0, fpmY, C_GREEN, 2.2);
+			DrawLine(fpmX, fpmY - 8.0, fpmX, fpmY - 18.0, C_GREEN, 2.2);
+			DrawLine(fpmX - 8.0, fpmY, fpmX - 5.0, fpmY - 6.0, C_GREEN, 2.0);
+			DrawLine(fpmX - 5.0, fpmY - 6.0, fpmX + 5.0, fpmY - 6.0, C_GREEN, 2.0);
+			DrawLine(fpmX + 5.0, fpmY - 6.0, fpmX + 8.0, fpmY, C_GREEN, 2.0);
+			DrawLine(fpmX + 8.0, fpmY, fpmX + 5.0, fpmY + 6.0, C_GREEN, 2.0);
+			DrawLine(fpmX + 5.0, fpmY + 6.0, fpmX - 5.0, fpmY + 6.0, C_GREEN, 2.0);
+			DrawLine(fpmX - 5.0, fpmY + 6.0, fpmX - 8.0, fpmY, C_GREEN, 2.0);
+
+			// PA On-Speed AoA E-Bracket when landing gear is down (target 8.5 deg AoA)
+			if (tel.m_fGearAnim01 > 0.5 && !tel.m_bWeightOnWheels)
+			{
+				float errPx = Math.Clamp((tel.m_fAlphaDeg - 8.5) * pxPerDeg * 0.7, -80.0, 80.0);
+				float ex = fpmX - 42.0;
+				float ey = fpmY + errPx;
+				DrawLine(ex, ey - 18.0, ex, ey + 18.0, C_AMBER, 2.2);
+				DrawLine(ex, ey - 18.0, ex + 10.0, ey - 18.0, C_AMBER, 2.2);
+				DrawLine(ex, ey, ex + 8.0, ey, C_AMBER, 2.2);
+				DrawLine(ex, ey + 18.0, ex + 10.0, ey + 18.0, C_AMBER, 2.2);
+			}
+		}
+
+		// 4. Conformal Heading Tape
+		float tapeY = h * 0.175;
+		DrawLine(cx - 180.0, tapeY, cx + 180.0, tapeY, C_GREEN, 1.8);
+		DrawLine(cx, tapeY, cx - 6.0, tapeY + 10.0, C_GREEN, 2.0);
+		DrawLine(cx, tapeY, cx + 6.0, tapeY + 10.0, C_GREEN, 2.0);
+		int baseHdg = Math.Floor(hdgDeg / 5.0) * 5;
+		for (int dh = -25; dh <= 25; dh += 5)
+		{
+			float mark = baseHdg + dh;
+			float diff = mark - hdgDeg;
+			float tx = cx + diff * 6.5;
+			if (Math.AbsFloat(tx - cx) > 175.0)
+				continue;
+			float tH = 6.0;
+			if (Math.Mod(Math.AbsFloat(mark), 10.0) < 0.1)
+				tH = 12.0;
+			DrawLine(tx, tapeY, tx, tapeY - tH, C_GREEN, 1.8);
+		}
+
+		EndCanvas();
+	}
+
+	protected void DrawRotLine(float cx, float cy, float cosB, float sinB, float lx0, float ly0, float lx1, float ly1, int col, float width)
+	{
+		float x0 = cx + lx0 * cosB - ly0 * sinB;
+		float y0 = cy + lx0 * sinB + ly0 * cosB;
+		float x1 = cx + lx1 * cosB - ly1 * sinB;
+		float y1 = cy + lx1 * sinB + ly1 * cosB;
+		DrawLine(x0, y0, x1, y1, col, width);
+	}
+
+	protected bool IsThirdPerson()
+	{
+		if (!m_Efm)
+			return false;
+		ChimeraCharacter ch = ChimeraCharacter.Cast(m_Efm.GetPilotEntity());
+		if (!ch || !ch.GetCharacterController())
+			return false;
+		return ch.GetCharacterController().IsInThirdPersonView();
 	}
 }

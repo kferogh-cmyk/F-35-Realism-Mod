@@ -49,11 +49,10 @@ class F35R_SensorSuiteComponent : ScriptComponent
 
 	protected static int s_iNextRadarId = 35001;
 
-	protected COC_F35_FlightComponent m_Flight;
+	protected F35EFM_ControllerComponent m_Efm;
 	protected F35R_ElectricalBusComponent m_Bus;
 	protected F35R_SystemsManagerComponent m_Sys;
-	protected F35R_FlightModelComponent m_FM;
-	protected COC_F35_WeaponsComponent m_Weapons;
+	protected F35R_DropTankComponent m_Tanks;
 	protected RDF_RadarNetworkAPI m_NetApi;
 	protected RDF_RadarDatalinkAPI m_DatalinkApi;
 	protected RplComponent m_Rpl;
@@ -87,11 +86,10 @@ class F35R_SensorSuiteComponent : ScriptComponent
 	{
 		super.OnPostInit(owner);
 
-		m_Flight = COC_F35_FlightComponent.Cast(owner.FindComponent(COC_F35_FlightComponent));
+		m_Efm = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
 		m_Bus = F35R_ElectricalBusComponent.Cast(owner.FindComponent(F35R_ElectricalBusComponent));
 		m_Sys = F35R_SystemsManagerComponent.Cast(owner.FindComponent(F35R_SystemsManagerComponent));
-		m_FM = F35R_FlightModelComponent.Cast(owner.FindComponent(F35R_FlightModelComponent));
-		m_Weapons = COC_F35_WeaponsComponent.Cast(owner.FindComponent(COC_F35_WeaponsComponent));
+		m_Tanks = F35R_DropTankComponent.Cast(owner.FindComponent(F35R_DropTankComponent));
 		m_NetApi = RDF_RadarNetworkAPI.Cast(owner.FindComponent(RDF_RadarNetworkAPI));
 		m_DatalinkApi = RDF_RadarDatalinkAPI.Cast(owner.FindComponent(RDF_RadarDatalinkAPI));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
@@ -193,28 +191,34 @@ class F35R_SensorSuiteComponent : ScriptComponent
 		float rcs = azRcs * (1.0 - sinEl2) + elTarget * sinEl2;
 
 		// Configuration RCS penalties
-		bool baysOpen = m_Flight && m_Flight.HasFlag(COC_F35_FlightComponent.F_BAYS);
+		bool baysOpen = m_Sys && m_Sys.IsWeaponBaysOpen();
 		if (baysOpen)
 		{
 			float ventralExpose = 1.0 + 1.8 * Math.Max(0.0, -localDir[1]);
 			rcs += m_fBaysOpenRcsM2 * ventralExpose;
 		}
 
-		if (m_Flight && m_Flight.m_fStovlBlend > 0.05)
-			rcs += m_fStovlDoorsRcsM2 * m_Flight.m_fStovlBlend;
+		if (m_Efm)
+		{
+			F35EFM_TelemetryState stTel = m_Efm.GetTelemetry();
+			if (stTel && stTel.m_fStovlBlend01 > 0.05)
+				rcs += m_fStovlDoorsRcsM2 * stTel.m_fStovlBlend01;
+		}
 
-		// Exact per-store & drop-tank external RCS (0.0 m^2 for internal bay carriage!)
+		// Exact per-station & drop-tank external RCS (0.0 m^2 for internal bay carriage!)
 		float extRcsM2 = 0.0;
-		if (m_Weapons)
+		if (m_Efm)
 		{
-			float wmUnused = 0.0;
-			float wdUnused = 0.0;
-			m_Weapons.F35R_GetStoresMassDragAndRcs(wmUnused, wdUnused, extRcsM2);
+			int nSta = m_Efm.GetStoreCount();
+			for (int si = 0; si < nSta; si++)
+			{
+				F35EFM_StoreStation st = m_Efm.GetStoreStation(si);
+				if (st && st.m_bAttached && !st.m_bInBay)
+					extRcsM2 += st.m_fExternalCD * m_fExtStoresRcsPerCd0;
+			}
 		}
-		else if (m_FM)
-		{
-			extRcsM2 = Math.Max(m_FM.GetExternalDragCD0(), 0.0) * m_fExtStoresRcsPerCd0;
-		}
+		if (m_Tanks)
+			extRcsM2 += m_Tanks.GetTotalTankRcsM2();
 
 		if (extRcsM2 > 0.0)
 		{
@@ -266,7 +270,7 @@ class F35R_SensorSuiteComponent : ScriptComponent
 		if (!owner)
 			return;
 
-		bool destroyed = m_Flight && m_Flight.IsDestroyed();
+		bool destroyed = false;
 		bool avionicsOn = !destroyed && m_Bus && m_Bus.IsAvionicsPowered();
 		bool mainGenOn = !destroyed && m_Bus && m_Bus.IsMainGenOnline();
 		bool radarSwitch = m_Sys && m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_RADAR_OPR);

@@ -14,7 +14,6 @@ class F35EFM_ReplicationComponent : ScriptComponent
 
 	protected F35EFM_ControllerComponent m_Controller;
 	protected RplComponent m_RplComp;
-	protected Physics m_Physics;
 	protected float m_fSendAccumS;
 
 	// Remote dead-reckoning state
@@ -55,7 +54,6 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		super.EOnInit(owner);
 		m_Controller = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
 		m_RplComp = RplComponent.Cast(owner.FindComponent(RplComponent));
-		m_Physics = owner.GetPhysics();
 	}
 
 	override void EOnFrame(IEntity owner, float timeSlice)
@@ -80,9 +78,8 @@ class F35EFM_ReplicationComponent : ScriptComponent
 
 	protected void BroadcastOwnerSnapshot(IEntity owner)
 	{
-		if (!m_Physics)
-			m_Physics = owner.GetPhysics();
-		if (!m_Physics)
+		Physics physics = owner.GetPhysics();
+		if (!physics)
 			return;
 
 		vector mat[4];
@@ -90,19 +87,21 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		float q[4];
 		Math3D.MatrixToQuat(mat, q);
 
-		vector vel = m_Physics.GetVelocity();
-		vector angVel = m_Physics.GetAngularVelocity();
+		vector vel = physics.GetVelocity();
+		vector angVel = physics.GetAngularVelocity();
 		F35EFM_TelemetryState t = m_Controller.GetTelemetry();
 
+		// Pack into 7 arguments to stay within Enforce Script's 8-parameter Rpc() limit
+		vector qXyz = Vector(q[0], q[1], q[2]);
+		vector surfA = Vector(t.m_fNozzleDeg, t.m_fGearAnim01, t.m_fTaileronLDeg);
 		Rpc(
 			RpcDo_ReceiveSnapshot,
 			mat[3],
 			vel,
 			angVel,
-			q[0], q[1], q[2], q[3],
-			t.m_fNozzleDeg,
-			t.m_fGearAnim01,
-			t.m_fTaileronLDeg,
+			qXyz,
+			q[3],
+			surfA,
 			t.m_fTaileronRDeg
 		);
 	}
@@ -112,13 +111,9 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		vector pos,
 		vector vel,
 		vector angVel,
-		float qx,
-		float qy,
-		float qz,
+		vector qXyz,
 		float qw,
-		float nozzleDeg,
-		float gearAnim01,
-		float tailLDeg,
+		vector surfA,
 		float tailRDeg
 	)
 	{
@@ -128,13 +123,13 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		m_vNetPos = pos;
 		m_vNetVel = vel;
 		m_vNetAngVel = angVel;
-		m_fNetQuat[0] = qx;
-		m_fNetQuat[1] = qy;
-		m_fNetQuat[2] = qz;
+		m_fNetQuat[0] = qXyz[0];
+		m_fNetQuat[1] = qXyz[1];
+		m_fNetQuat[2] = qXyz[2];
 		m_fNetQuat[3] = qw;
-		m_fNetNozzleDeg = nozzleDeg;
-		m_fNetGearAnim = gearAnim01;
-		m_fNetTailL = tailLDeg;
+		m_fNetNozzleDeg = surfA[0];
+		m_fNetGearAnim = surfA[1];
+		m_fNetTailL = surfA[2];
 		m_fNetTailR = tailRDeg;
 		m_fSnapshotAgeS = 0.0;
 		m_bHasSnapshot = true;

@@ -181,6 +181,41 @@ class F35EFM_Math
 		return mat[3] + TransformDirToWorld(localPt, mat);
 	}
 
+	//! Copies a 4-vector world transform matrix without heap allocation.
+	static void CopyTransform(vector src[4], vector dst[4])
+	{
+		dst[0] = src[0];
+		dst[1] = src[1];
+		dst[2] = src[2];
+		dst[3] = src[3];
+	}
+
+	//! Integrates an orthonormal basis matrix mat[0..2] forward by dt using Rodrigues' formula
+	//! and Gram-Schmidt orthonormalization (Enfusion left-handed frame: Up x Fwd = Right, Fwd x Right = Up).
+	static void IntegrateBasisMatrix(vector mat[4], vector omegaWorld, float dt)
+	{
+		float wMag = VectorLen(omegaWorld);
+		float angle = wMag * dt;
+		if (angle <= 1.0e-7)
+			return;
+
+		vector k = omegaWorld * (1.0 / wMag);
+		float c = Math.Cos(angle);
+		float s = Math.Sin(angle);
+		float omc = 1.0 - c;
+
+		for (int i = 0; i < 3; i++)
+		{
+			vector v = mat[i];
+			float kv = VectorDot(k, v);
+			mat[i] = v * c + VectorCross(k, v) * s + k * (kv * omc);
+		}
+
+		mat[2] = VectorNormalizeSafe(mat[2], Vector(0.0, 0.0, 1.0));
+		mat[0] = VectorNormalizeSafe(VectorCross(mat[1], mat[2]), Vector(1.0, 0.0, 0.0));
+		mat[1] = VectorCross(mat[2], mat[0]);
+	}
+
 	//! Enfusion body angular velocity (-q, +r, -p) -> aerospace rates (p_roll, q_pitch, r_yaw).
 	static vector EnfusionOmegaToAeroRates(vector omegaBody)
 	{

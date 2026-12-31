@@ -13,6 +13,7 @@ class F35EFM_PilotInput
 	bool m_bGearDown;
 	bool m_bStovlMode;
 	bool m_bEngineStart;
+	bool m_bParkingBrake;
 	bool m_bTrimReset;
 	float m_fPitchTrim;     // -1..+1 manual trim
 
@@ -28,6 +29,7 @@ class F35EFM_PilotInput
 		m_bGearDown = true;
 		m_bStovlMode = false;
 		m_bEngineStart = true;
+		m_bParkingBrake = true;
 		m_bTrimReset = false;
 		m_fPitchTrim = 0.0;
 	}
@@ -250,6 +252,35 @@ class F35EFM_TelemetryState
 	float m_fCL;
 	float m_fCD;
 	float m_fCm;
+	// Extended avionics/cockpit telemetry (mutated in-place, zero heap allocation)
+	float m_fEgtC;
+	float m_fAbBlend01;
+	float m_fRollPostLeftN;
+	float m_fRollPostRightN;
+	float m_fRamDragN;
+	float m_fQbarPa;
+	float m_fAirTempK;
+	float m_fAirPressurePa;
+	float m_fAirDensityKgM3;
+	float m_fTankFuel0Kg;
+	float m_fTankFuel1Kg;
+	float m_fTankFuel2Kg;
+	float m_fTankFuel3Kg;
+	float m_fTankFuel4Kg;
+	float m_fVelWorldX;
+	float m_fVelWorldY;
+	float m_fVelWorldZ;
+	float m_fVelBodyX;
+	float m_fVelBodyY;
+	float m_fVelBodyZ;
+	bool m_bNoseWoW;
+	bool m_bLeftWoW;
+	bool m_bRightWoW;
+	bool m_bParkingBrake;
+	bool m_bGearDownCmd;
+	bool m_bStovlModeCmd;
+	bool m_bEngineStartCmd;
+	bool m_bEngineRunning;
 
 	void Reset()
 	{
@@ -302,5 +333,33 @@ class F35EFM_TelemetryState
 		m_fCL = 0.0;
 		m_fCD = 0.0;
 		m_fCm = 0.0;
+		m_fEgtC = 20.0;
+		m_fAbBlend01 = 0.0;
+		m_fRollPostLeftN = 0.0;
+		m_fRollPostRightN = 0.0;
+		m_fRamDragN = 0.0;
+		m_fQbarPa = 0.0;
+		m_fAirTempK = 288.15;
+		m_fAirPressurePa = 101325.0;
+		m_fAirDensityKgM3 = 1.225;
+		m_fTankFuel0Kg = 0.0;
+		m_fTankFuel1Kg = 0.0;
+		m_fTankFuel2Kg = 0.0;
+		m_fTankFuel3Kg = 0.0;
+		m_fTankFuel4Kg = 0.0;
+		m_fVelWorldX = 0.0;
+		m_fVelWorldY = 0.0;
+		m_fVelWorldZ = 0.0;
+		m_fVelBodyX = 0.0;
+		m_fVelBodyY = 0.0;
+		m_fVelBodyZ = 0.0;
+		m_bNoseWoW = false;
+		m_bLeftWoW = false;
+		m_bRightWoW = false;
+		m_bParkingBrake = true;
+		m_bGearDownCmd = true;
+		m_bStovlModeCmd = false;
+		m_bEngineStartCmd = false;
+		m_bEngineRunning = false;
 	}
 }

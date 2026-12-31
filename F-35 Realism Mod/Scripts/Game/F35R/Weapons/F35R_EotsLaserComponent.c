@@ -14,11 +14,11 @@ class F35R_EotsLaserComponent : ScriptComponent
 	protected static const float POLL_INTERVAL_S = 0.25; // 4 Hz target-registry query
 	protected static const vector EOTS_LOCAL_POS = "0 1.35 8.2"; // Chin faceted sapphire housing
 
-	protected COC_F35_FlightComponent m_Flight;
+	protected F35EFM_ControllerComponent m_Efm;
 	protected F35R_ElectricalBusComponent m_Bus;
 	protected F35R_SystemsManagerComponent m_Sys;
-	protected F35R_FlightModelComponent m_FM;
 	protected RplComponent m_Rpl;
+	protected ref TraceParam m_TraceParam;
 
 	protected float m_fPollAccum;
 	protected bool m_bHasLaserSpot;
@@ -37,11 +37,12 @@ class F35R_EotsLaserComponent : ScriptComponent
 	{
 		super.OnPostInit(owner);
 
-		m_Flight = COC_F35_FlightComponent.Cast(owner.FindComponent(COC_F35_FlightComponent));
+		m_Efm = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
 		m_Bus = F35R_ElectricalBusComponent.Cast(owner.FindComponent(F35R_ElectricalBusComponent));
 		m_Sys = F35R_SystemsManagerComponent.Cast(owner.FindComponent(F35R_SystemsManagerComponent));
-		m_FM = F35R_FlightModelComponent.Cast(owner.FindComponent(F35R_FlightModelComponent));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
+		m_TraceParam = new TraceParam();
+		m_TraceParam.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
 
 		SetEventMask(owner, EntityEvent.FRAME);
 	}
@@ -79,14 +80,14 @@ class F35R_EotsLaserComponent : ScriptComponent
 			return camOrigin + camDir * 2500.0;
 
 		float maxDist = 8000.0;
-		TraceParam tp = new TraceParam();
-		tp.Start = camOrigin;
-		tp.End = camOrigin + camDir * maxDist;
-		tp.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
-		tp.Exclude = owner;
-		float frac = world.TraceMove(tp, null);
+		if (!m_TraceParam)
+			return camOrigin + camDir * 2500.0;
+		m_TraceParam.Start = camOrigin;
+		m_TraceParam.End = camOrigin + camDir * maxDist;
+		m_TraceParam.Exclude = owner;
+		float frac = world.TraceMove(m_TraceParam, null);
 		if (frac < 1.0 && frac > 0.001)
-			return tp.Start + (tp.End - tp.Start) * frac;
+			return m_TraceParam.Start + (m_TraceParam.End - m_TraceParam.Start) * frac;
 
 		return camOrigin + camDir * 2500.0;
 	}
@@ -106,7 +107,7 @@ class F35R_EotsLaserComponent : ScriptComponent
 		vector localDir = Vector(0.0, -0.20791, 0.97815);
 		vector snowplowDir = owner.VectorToParent(localDir).Normalized();
 
-		bool destroyed = m_Flight && m_Flight.IsDestroyed();
+		bool destroyed = false;
 		bool powered = m_Bus.IsAvionicsPowered() && m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_EOTS_OPR) && !destroyed;
 		GTG_SOFLAM_LaserTargetManager mgr = GTG_SOFLAM_LaserTargetManager.GetInstance();
 
@@ -308,35 +309,31 @@ class F35R_EotsLaserComponent : ScriptComponent
 		impactPos = vector.Zero;
 		tofS = 0.0;
 
-		if (!m_Flight || !m_Flight.GetOwner() || m_Flight.m_bWeightOnWheels)
+		if (!m_Efm || !m_Efm.GetOwner())
+			return false;
+		F35EFM_TelemetryState cTel = m_Efm.GetTelemetry();
+		if (!cTel || cTel.m_bWeightOnWheels)
 			return false;
 
-		IEntity owner = m_Flight.GetOwner();
+		IEntity owner = m_Efm.GetOwner();
 		BaseWorld world = owner.GetWorld();
 		if (!world)
 			return false;
 
-		vector vel = m_Flight.GetVelocity();
+		vector origin = owner.GetOrigin();
+		vector vel = Vector(cTel.m_fVelWorldX, cTel.m_fVelWorldY, cTel.m_fVelWorldZ);
 		if (vel.Length() < 25.0)
 			return false;
 
-		float slTempC = 15.0;
-		float slPressPa = 101325.0;
-		if (m_FM)
-			m_FM.ResolveEnvironment(world, slTempC, slPressPa);
-
-		vector pos = owner.GetOrigin();
+		vector pos = origin;
 		float dt = 0.2;
 		for (int i = 0; i < 150; i++)
 		{
 			vector prevPos = pos;
-			float surfY = world.GetSurfaceY(pos[0], pos[2]);
-			float agl = Math.Max(pos[1] - surfY, 0.0);
-			vector wind = F35R_Atmosphere.GetWorldWindVector(world, agl, pos[1]);
-			float sigma = F35R_Atmosphere.GetDensityRatio(pos[1], slTempC, slPressPa);
-			vector vRel = vel - wind;
-			float spdRel = vRel.Length();
-			vel = vel + Vector(0, -9.81, 0) * dt - vRel * (0.00008 * sigma * spdRel * dt);
+			float altM = Math.Clamp(pos[1], 0.0, 11000.0);
+			float sigma = Math.Pow(1.0 - 2.25577e-5 * altM, 4.25588);
+			float spdRel = vel.Length();
+			vel = vel + Vector(0, -9.81, 0) * dt - vel * (0.00008 * sigma * spdRel * dt);
 			pos = pos + vel * dt;
 
 			float nextSurfY = world.GetSurfaceY(pos[0], pos[2]);
@@ -363,14 +360,17 @@ class F35R_EotsLaserComponent : ScriptComponent
 		ttrS = 0.0;
 		slantRangeM = 0.0;
 
-		if (!m_Flight || !m_Flight.GetOwner())
+		if (!m_Efm || !m_Efm.GetOwner())
+			return false;
+		F35EFM_TelemetryState rTel = m_Efm.GetTelemetry();
+		if (!rTel)
 			return false;
 
-		IEntity owner = m_Flight.GetOwner();
+		IEntity owner = m_Efm.GetOwner();
 		vector origin = owner.GetOrigin();
 		slantRangeM = vector.Distance(origin, targetPos);
 
-		vector vel = m_Flight.GetVelocity();
+		vector vel = Vector(rTel.m_fVelWorldX, rTel.m_fVelWorldY, rTel.m_fVelWorldZ);
 		float dx = targetPos[0] - origin[0];
 		float dz = targetPos[2] - origin[2];
 		float horizDist = Math.Sqrt(dx * dx + dz * dz);
@@ -378,12 +378,8 @@ class F35R_EotsLaserComponent : ScriptComponent
 		if (closingGs < 15.0)
 			return false;
 
-		float slTempC = 15.0;
-		float slPressPa = 101325.0;
-		if (m_FM)
-			m_FM.ResolveEnvironment(owner.GetWorld(), slTempC, slPressPa);
-
-		float sigma = F35R_Atmosphere.GetDensityRatio(origin[1], slTempC, slPressPa);
+		float altM = Math.Clamp(origin[1], 0.0, 11000.0);
+		float sigma = Math.Pow(1.0 - 2.25577e-5 * altM, 4.25588);
 		float hDrop = Math.Max(origin[1] - targetPos[1], 10.0);
 		float fallTime = Math.Sqrt(Math.Max(2.0 * hDrop / 9.81, 0.1)) * (1.0 + 0.03 * sigma);
 		float dropRange = closingGs * fallTime;

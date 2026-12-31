@@ -92,7 +92,7 @@ class F35EFM_Actuators
 		m_Speedbrake.Init(0.0, 1.0, 0.85, 2);
 		m_Nozzle.Init(0.0, 95.0, 26.0, 0);
 		m_LiftFanDoor.Init(0.0, 1.0, 0.45, 0);
-		m_LiftFanVane.Init(-18.0 * d2r, 18.0 * d2r, 45.0 * d2r, 0);
+		m_LiftFanVane.Init(-15.0 * d2r, 22.0 * d2r, 55.0 * d2r, 0);
 	}
 
 	void Reset(float nozzleDeg, float liftFanDoor01)

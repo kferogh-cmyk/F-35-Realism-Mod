@@ -73,7 +73,7 @@ class F35EFM_Atmosphere
 			tempStdK = T_TROP;
 			float dh = h - H_TROP;
 			float arg = -F35EFM_Math.GRAVITY * dh / (R_AIR * T_TROP);
-			pressPa = P_TROP * Math.Exp(arg);
+			pressPa = P_TROP * Math.Pow(2.718281828459045, arg);
 		}
 
 		float tempK = F35EFM_Math.Max(tempStdK + m_fTempOffsetK, 150.0);

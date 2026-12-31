@@ -1,29 +1,85 @@
-Vehicle : "{6DF6451D806DFCCD}Prefabs/Vehicles/COC_F35B/COC_F35B_Base.et" {
- ID "6B3B3C924F39EF00"
+Vehicle : "{6C7168313CB1C871}Prefabs/Vehicles/COC_F35B/COC_F35B_CAS.et" {
+ ID "6B3B3C9200F35EF1"
  components {
   SCR_EditableVehicleComponent "{50DEB7C26B5EB312}" {
    m_UIInfo SCR_EditableVehicleUIInfo "{5298E609432D192D}" {
-    Name "F-35B Lightning II (Clean-Room EFM)"
-    Description "Clean-room Heatblur-fidelity External Flight Model: ISA 0-20km, hybrid 10-panel RSS aerodynamics, F135-PW-600 + full STOVL Lift Fan / 3BSM / roll posts, dynamic CG/inertia tensor, polytropic oleo-pneumatic gear, dual-hydraulic actuators, CTOL/STOVL FBW CLAWs, and owner-authoritative MP sync."
-    Icon "{BFBA42C85CB25019}UI/Textures/Editor/EditableEntities/Vehicles/EditableEntity_Vehicle_Helicopter.edds"
-    m_Image "{6E08B75844963F4E}UI/Textures/COC_F35B/Thumbs/COC_F35_Thumb_Jet.edds"
-    m_aAuthoredLabels + {
-     CONTENT_MODDED ENTITYTYPE_VEHICLE VEHICLE_HELICOPTER ENTITYTYPE_COC_F35
-    }
+    Name "F-35B Lightning II (EFM Cold & Dark)"
+    Description "Clean-room 480 Hz 6-DOF EFM F-35B with DCS-level clickable cockpit, separated gear lever, Gen III HMDS, and interactive 20x8 PCD."
    }
   }
-  COC_F35_FlightComponent "{6895A40F590EDA59}" {
+  SCR_BaseHUDComponent "{37C2676694790BC7}" {
+   Enabled 0
+  }
+  COC_F35_FlightComponent "{A1B2C3D4E5F60001}" {
    Enabled 0
   }
   F35EFM_ControllerComponent "{6B3B3C924F39EF01}" {
-   m_bStartEngineRunning 1
+   m_bStartEngineRunning 0
+   m_bSpawnGearDown 1
+   m_bSpawnParkingBrake 1
    m_fInitialFuelKg 4200
-   m_fTurbulenceIntensity 0.0
+   m_fTurbulenceIntensity 0
   }
   F35EFM_AnimationBridgeComponent "{6B3B3C924F39EF02}" {
   }
   F35EFM_ReplicationComponent "{6B3B3C924F39EF03}" {
    m_fSendIntervalS 0.05
+  }
+  F35R_ElectricalBusComponent "{6B3B3C924F39C001}" {
+   m_bStartColdAndDark 1
+  }
+  F35R_SystemsManagerComponent "{6B3B3C924F39C002}" {
+   m_bStartColdAndDark 1
+  }
+  F35R_SensorSuiteComponent "{6B3B3C924F39C003}" {
+  }
+  F35R_EotsLaserComponent "{6B3B3C924F39C004}" {
+  }
+  F35R_DropTankComponent "{6B3B3C924F39C005}" {
+  }
+  F35R_PhysiologyComponent "{6B3B3C924F39C006}" {
+  }
+  F35R_FwsAircraftStateComponent "{6B3B3C924F39C007}" {
+  }
+  F35R_FwsAudioRouter "{6B3B3C924F39C008}" {
+  }
+  ActionsManagerComponent "{C97BE5489221AE18}" {
+   additionalActions {
+    F35R_RightPanelSwitchAction "{6B3B3C924F39A001}" {
+     ParentContextList {
+      "f35_cockpit"
+     }
+     UIInfo UIInfo "{6B3B3C924F39A011}" {
+      Name "Right Console Switch"
+     }
+    }
+    F35R_PcdModeAction "{6B3B3C924F39A002}" {
+     ParentContextList {
+      "f35_cockpit"
+     }
+     UIInfo UIInfo "{6B3B3C924F39A012}" {
+      Name "PCD Layout"
+     }
+    }
+    F35R_PcdBrightAction "{6B3B3C924F39A003}" {
+     ParentContextList {
+      "f35_cockpit"
+     }
+     UIInfo UIInfo "{6B3B3C924F39A013}" {
+      Name "PCD Brightness"
+     }
+    }
+    F35R_PcdBrightRotaryAction "{6B3B3C924F39A004}" {
+     ParentContextList {
+      "f35_cockpit"
+     }
+     UIInfo UIInfo "{6B3B3C924F39A014}" {
+      Name "PCD Brightness Rotary"
+     }
+     m_fAdjustmentStep 1
+     m_vValueRange 0 2 0
+    }
+   }
   }
  }
 }

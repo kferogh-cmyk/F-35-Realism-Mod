@@ -1,6 +1,6 @@
 FrameWidgetClass {
- Name "F35R_PCD_OverlayRoot"
- Slot FrameWidgetSlot "{6B3B3C924F398001}" {
+ Name "PCD_Root"
+ Slot FrameWidgetSlot "{6B3B3C9200CD3001}" {
   Anchor 0 0 1 1
   OffsetLeft 0
   OffsetTop 0
@@ -9,9 +9,9 @@ FrameWidgetClass {
  }
  IgnoreCursor 1
  {
-  CanvasWidgetClass "{6B3B3C924F398002}" {
+  CanvasWidgetClass {
    Name "PCD_Canvas"
-   Slot FrameWidgetSlot "{6B3B3C924F398003}" {
+   Slot FrameWidgetSlot "{6B3B3C9200CD3002}" {
     Anchor 0 0 1 1
     OffsetLeft 0
     OffsetTop 0
@@ -20,9 +20,9 @@ FrameWidgetClass {
    }
    IgnoreCursor 1
   }
-  ImageWidgetClass "{6B3B3C924F398004}" {
+  PanelWidgetClass {
    Name "PCD_BezelVignette"
-   Slot FrameWidgetSlot "{6B3B3C924F398005}" {
+   Slot FrameWidgetSlot "{6B3B3C9200CD3003}" {
     Anchor 0 0 1 1
     OffsetLeft 0
     OffsetTop 0
@@ -30,8 +30,85 @@ FrameWidgetClass {
     OffsetBottom 0
    }
    IgnoreCursor 1
-   Texture "UI/Textures/F35R/PCD/F35R_PCD_OverlayFrame_1024.edds"
-   Size 1600 624
+   Color 0.02 0.04 0.06 0.12
+  }
+  FrameWidgetClass {
+   Name "PCD_FabBar"
+   Slot FrameWidgetSlot "{6B3B3C9200CD3004}" {
+    Anchor 0 0 1 0
+    OffsetLeft 0
+    OffsetTop 0
+    OffsetRight 0
+    OffsetBottom 36
+   }
+   IgnoreCursor 1
+   {
+    TextWidgetClass {
+     Name "PCD_FabBusText"
+     Slot FrameWidgetSlot "{6B3B3C9200CD3005}" {
+      Anchor 0.01 0 0.14 1
+     }
+     Text "BUS OFF"
+     "Font Size" 15
+     Color 0.24 0.88 1 1
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "PCD_FabArmText"
+     Slot FrameWidgetSlot "{6B3B3C9200CD3006}" {
+      Anchor 0.15 0 0.26 1
+     }
+     Text "SAFE"
+     "Font Size" 15
+     Color 0.20 0.95 0.36 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "PCD_FabAlertText"
+     Slot FrameWidgetSlot "{6B3B3C9200CD3007}" {
+      Anchor 0.28 0 0.62 1
+     }
+     Text "NO CAUTION"
+     "Font Size" 15
+     Color 0.20 0.95 0.36 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "PCD_FabFuelGwText"
+     Slot FrameWidgetSlot "{6B3B3C9200CD3008}" {
+      Anchor 0.63 0 0.80 1
+     }
+     Text "FUEL 0 LB"
+     "Font Size" 14
+     Color 0.91 0.95 0.94 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "PCD_FabCniText"
+     Slot FrameWidgetSlot "{6B3B3C9200CD3009}" {
+      Anchor 0.80 0 0.92 1
+     }
+     Text "TCN 1X  L1688"
+     "Font Size" 14
+     Color 0.24 0.88 1 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+    TextWidgetClass {
+     Name "PCD_FabModeText"
+     Slot FrameWidgetSlot "{6B3B3C9200CD300A}" {
+      Anchor 0.92 0 0.99 1
+     }
+     Text "4P DAY"
+     "Font Size" 14
+     Color 0.96 0.89 0.27 1
+     "Horizontal Alignment" Center
+     "Vertical Alignment" Center
+    }
+   }
   }
  }
 }

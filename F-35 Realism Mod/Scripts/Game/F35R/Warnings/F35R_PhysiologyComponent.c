@@ -20,7 +20,7 @@ class F35R_PhysiologyComponent : ScriptComponent
 	[Attribute("4.5", UIWidgets.Slider, "G-LOC unconscious recovery duration, s.", "2.0 10.0 0.5", category: "F35R Physiology")]
 	protected float m_fGLocDurationS;
 
-	protected COC_F35_FlightComponent m_Flight;
+	protected F35EFM_ControllerComponent m_Efm;
 	protected F35R_SystemsManagerComponent m_Sys;
 
 	protected float m_fGReserve = 1.0;		// 1.0 = full consciousness, 0.0 = blackout
@@ -39,7 +39,7 @@ class F35R_PhysiologyComponent : ScriptComponent
 		if (System.IsConsoleApp())
 			return;
 
-		m_Flight = COC_F35_FlightComponent.Cast(owner.FindComponent(COC_F35_FlightComponent));
+		m_Efm = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
 		m_Sys = F35R_SystemsManagerComponent.Cast(owner.FindComponent(F35R_SystemsManagerComponent));
 
 		SetEventMask(owner, EntityEvent.FRAME);
@@ -58,7 +58,7 @@ class F35R_PhysiologyComponent : ScriptComponent
 		if (System.IsConsoleApp())
 			return;
 
-		bool activePilot = m_Flight && m_Flight.IsLocalPilot() && !m_Flight.IsDestroyed();
+		bool activePilot = m_Efm && m_Efm.IsLocalPlayerPilot();
 		if (!activePilot)
 		{
 			m_fGReserve = 1.0;
@@ -85,7 +85,10 @@ class F35R_PhysiologyComponent : ScriptComponent
 			m_fHypoxia = Math.Clamp(m_fHypoxia - 0.12 * dt, 0.0, 1.0);
 
 		// --- Positive G / G-LOC ---
-		float g = m_Flight.m_fG;
+		F35EFM_TelemetryState tel = m_Efm.GetTelemetry();
+		float g = 1.0;
+		if (tel)
+			g = tel.m_fNz;
 		float effThresh = Math.Max(2.5, m_fPosGThreshold - m_fHypoxia * 2.2);
 
 		if (m_fGLocTimer > 0.0)

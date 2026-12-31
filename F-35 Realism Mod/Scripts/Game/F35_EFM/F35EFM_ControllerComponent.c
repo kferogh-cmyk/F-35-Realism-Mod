@@ -15,6 +15,12 @@ class F35EFM_ControllerComponent : ScriptComponent
 	[Attribute(defvalue: "1", desc: "Start with engine running")]
 	protected bool m_bStartEngineRunning;
 
+	[Attribute(defvalue: "1", desc: "Start with landing gear down")]
+	protected bool m_bSpawnGearDown;
+
+	[Attribute(defvalue: "1", desc: "Start with parking brake engaged")]
+	protected bool m_bSpawnParkingBrake;
+
 	[Attribute(defvalue: "4200", desc: "Initial fuel load (kg, max 6123)")]
 	protected float m_fInitialFuelKg;
 
@@ -39,16 +45,25 @@ class F35EFM_ControllerComponent : ScriptComponent
 	protected ref F35EFM_SubstepForces m_Forces;
 	protected ref F35EFM_TelemetryState m_Telemetry;
 
-	protected Physics m_Physics;
 	protected RplComponent m_RplComp;
+	protected BaseCompartmentManagerComponent m_CompartmentMgr;
 	protected float m_fPrevAlphaRad;
 	protected float m_fPrevBetaRad;
-	protected vector m_vPrevVelWorld;
+	protected float m_fFiltNx;
+	protected float m_fFiltNy;
+	protected float m_fFiltNz;
 	protected bool m_bPhysicsConfigured;
 	protected bool m_bExternalInputOverride;
+	protected bool m_bParkingBrakeCmd;
+	protected bool m_bStarterInhibit;
+	protected float m_fManualSpeedbrake01;
+	protected bool m_bPrevGearKey;
+	protected bool m_bPrevStovlKey;
+	protected bool m_bPrevEngineKey;
 
 	// Pre-allocated scratch buffers used inside EOnSimulate
 	protected vector m_MatBuf[4];
+	protected vector m_ShadowMat[4];
 
 	override void OnPostInit(IEntity owner)
 	{
@@ -72,6 +87,14 @@ class F35EFM_ControllerComponent : ScriptComponent
 
 		m_Input.Reset();
 		m_Input.m_bEngineStart = m_bStartEngineRunning;
+		m_Input.m_bGearDown = m_bSpawnGearDown;
+		m_Input.m_bParkingBrake = m_bSpawnParkingBrake;
+		m_bParkingBrakeCmd = m_bSpawnParkingBrake;
+		m_bStarterInhibit = false;
+		m_fManualSpeedbrake01 = 0.0;
+		m_bPrevGearKey = false;
+		m_bPrevStovlKey = false;
+		m_bPrevEngineKey = false;
 		m_Air.Reset();
 		m_ActState.Reset();
 		m_Damage.Reset();
@@ -81,17 +104,20 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_Atmosphere.SetTurbulence(m_fTurbulenceIntensity);
 		m_Mass.SetTotalFuelKg(m_fInitialFuelKg);
 		m_Propulsion.Reset(m_bStartEngineRunning);
-		m_Gear.Reset(true);
+		m_Gear.Reset(m_bSpawnGearDown);
 		m_Actuators.Reset(0.0, 0.0);
 		m_FBW.Reset();
 
 		m_fPrevAlphaRad = 0.0;
 		m_fPrevBetaRad = 0.0;
-		m_vPrevVelWorld = vector.Zero;
+		m_fFiltNx = 0.0;
+		m_fFiltNy = 0.0;
+		m_fFiltNz = 1.0;
 		m_bPhysicsConfigured = false;
 		m_bExternalInputOverride = false;
 
 		m_RplComp = RplComponent.Cast(owner.FindComponent(RplComponent));
+		m_CompartmentMgr = BaseCompartmentManagerComponent.Cast(owner.FindComponent(BaseCompartmentManagerComponent));
 
 		SetEventMask(owner, EntityEvent.INIT | EntityEvent.SIMULATE);
 	}
@@ -106,14 +132,15 @@ class F35EFM_ControllerComponent : ScriptComponent
 	{
 		if (!owner)
 			return;
-		m_Physics = owner.GetPhysics();
-		if (!m_Physics)
+		Physics physics = owner.GetPhysics();
+		if (!physics)
 			return;
 
-		// Mandatory Enfusion invariants: zero engine damping + continuous collision detection
-		m_Physics.SetDamping(0.0, 0.0);
-		m_Physics.EnableCCD(0.5, 0.25);
-		m_Physics.SetMass(m_Mass.m_fTotalMassKg);
+		// Mandatory Enfusion invariants: zero engine damping + continuous collision detection + dynamic inertia
+		physics.SetDamping(0.0, 0.0);
+		physics.EnableCCD(0.5, 0.25);
+		physics.SetMass(m_Mass.m_fTotalMassKg);
+		physics.SetInertiaTensorV(Vector(m_Mass.m_fIxx, m_Mass.m_fIyy, m_Mass.m_fIzz));
 		m_bPhysicsConfigured = true;
 	}
 
@@ -132,10 +159,49 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_Input.m_fRoll = F35EFM_Math.Clamp(im.GetActionValue("F35EFM_Roll"), -1.0, 1.0);
 		m_Input.m_fYaw = F35EFM_Math.Clamp(im.GetActionValue("F35EFM_Yaw"), -1.0, 1.0);
 		m_Input.m_fThrottle = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Throttle"));
-		m_Input.m_fBrake = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Brake"));
-		m_Input.m_fSpeedbrake = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Speedbrake"));
+
+		float rawBrake = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Brake"));
+		if (m_bParkingBrakeCmd)
+		{
+			m_Input.m_fBrake = 1.0;
+			m_Input.m_bParkingBrake = true;
+		}
+		else
+		{
+			m_Input.m_fBrake = rawBrake;
+			m_Input.m_bParkingBrake = false;
+		}
+
+		float rawSpdBrk = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Speedbrake"));
+		m_Input.m_fSpeedbrake = F35EFM_Math.Max(rawSpdBrk, m_fManualSpeedbrake01);
 		m_Input.m_fStovlNozzle = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_StovlNozzle"));
 		m_Input.m_bTrimReset = im.GetActionValue("F35EFM_TrimReset") > 0.5;
+
+		bool gearKey = im.GetActionValue("F35EFM_GearToggle") > 0.5;
+		if (gearKey && !m_bPrevGearKey)
+		{
+			if (!m_Gear.m_bWeightOnWheels || !m_Input.m_bGearDown)
+				m_Input.m_bGearDown = !m_Input.m_bGearDown;
+		}
+		m_bPrevGearKey = gearKey;
+
+		bool stovlKey = im.GetActionValue("F35EFM_StovlToggle") > 0.5;
+		if (stovlKey && !m_bPrevStovlKey)
+		{
+			if (m_Input.m_bStovlMode || m_Air.m_fCAS * F35EFM_Math.MS_TO_KT <= 250.0)
+				m_Input.m_bStovlMode = !m_Input.m_bStovlMode;
+		}
+		m_bPrevStovlKey = stovlKey;
+
+		bool engKey = im.GetActionValue("F35EFM_EngineToggle") > 0.5;
+		if (engKey && !m_bPrevEngineKey)
+		{
+			if (m_Input.m_bEngineStart)
+				m_Input.m_bEngineStart = false;
+			else if (!m_bStarterInhibit || !m_Gear.m_bWeightOnWheels)
+				m_Input.m_bEngineStart = true;
+		}
+		m_bPrevEngineKey = engKey;
 	}
 
 	override void EOnSimulate(IEntity owner, float timeSlice)
@@ -147,75 +213,76 @@ class F35EFM_ControllerComponent : ScriptComponent
 		if (m_RplComp && !m_RplComp.IsOwner())
 			return;
 
-		if (!m_bPhysicsConfigured || !m_Physics)
+		Physics physics = owner.GetPhysics();
+		if (!m_bPhysicsConfigured)
 			ConfigurePhysics(owner);
-		if (!m_Physics || !m_Physics.IsDynamic())
+		if (!physics || !physics.IsDynamic())
 			return;
 
 		float dtTotal = F35EFM_Math.Clamp(timeSlice, 0.0005, 0.05);
 		PollPilotInput();
 
 		owner.GetWorldTransform(m_MatBuf);
-		vector posWorld = m_MatBuf[3];
-		vector velWorld = m_Physics.GetVelocity();
-		vector omegaWorld = m_Physics.GetAngularVelocity();
-		vector omegaBody = F35EFM_Math.TransformDirToLocal(omegaWorld, m_MatBuf);
-		vector velBody = F35EFM_Math.TransformDirToLocal(velWorld, m_MatBuf);
+		F35EFM_Math.CopyTransform(m_MatBuf, m_ShadowMat);
+		vector velWorld0 = physics.GetVelocity();
+		vector omegaWorld0 = physics.GetAngularVelocity();
+		vector shadowVelWorld = velWorld0;
+		vector shadowOmegaBody = F35EFM_Math.TransformDirToLocal(omegaWorld0, m_ShadowMat);
+		vector gravWorld = Vector(0.0, -F35EFM_Math.GRAVITY, 0.0);
 
 		BaseWorld world = owner.GetWorld();
 		float groundY = 0.0;
 		if (world)
-			groundY = world.GetSurfaceY(posWorld[0], posWorld[2]);
-		float altMSL = posWorld[1];
-		float altAGL = F35EFM_Math.Max(altMSL - groundY, 0.0);
+			groundY = world.GetSurfaceY(m_ShadowMat[3][0], m_ShadowMat[3][2]);
+		float altMSL0 = m_ShadowMat[3][1];
+		float altAGL0 = F35EFM_Math.Max(altMSL0 - groundY, 0.0);
 
-		// Compute instantaneous attitude angles (radians)
-		vector fwd = m_MatBuf[2];
-		vector right = m_MatBuf[0];
-		float horiz = Math.Sqrt(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
-		float pitchRad = Math.Atan2(fwd[1], F35EFM_Math.Max(horiz, 1.0e-4));
-		float headingRad = Math.Atan2(fwd[0], fwd[2]);
-		float rollRad = Math.Atan2(-right[1], F35EFM_Math.Max(m_MatBuf[1][1], 1.0e-4));
+		// Sample atmosphere & wind once per 60 Hz frame
+		m_Atmosphere.Sample(altMSL0, m_AtmSample);
+		vector windWorld = m_Atmosphere.ComputeWindWorld(m_ShadowMat[3], altAGL0, dtTotal);
 
-		// Update load factor estimate from world acceleration
-		vector accelWorld = (velWorld - m_vPrevVelWorld) * (1.0 / dtTotal);
-		m_vPrevVelWorld = velWorld;
-		vector accelBody = F35EFM_Math.TransformDirToLocal(accelWorld, m_MatBuf);
-		vector gravBody = F35EFM_Math.TransformDirToLocal(Vector(0.0, -F35EFM_Math.GRAVITY, 0.0), m_MatBuf);
-		vector specificForce = accelBody - gravBody;
-		float nz = F35EFM_Math.Clamp(specificForce[1] / F35EFM_Math.GRAVITY, -6.0, 12.0);
-		float ny = F35EFM_Math.Clamp(specificForce[0] / F35EFM_Math.GRAVITY, -5.0, 5.0);
-		float nx = F35EFM_Math.Clamp(specificForce[2] / F35EFM_Math.GRAVITY, -5.0, 5.0);
+		// Query landing gear ground contacts ONCE per 60 Hz frame (3 raycasts total instead of 24)
+		m_Gear.QueryGroundContacts(owner, world, m_ShadowMat, dtTotal, m_Input.m_bGearDown);
 
-		// Sample atmosphere once per 60 Hz frame
-		m_Atmosphere.Sample(altMSL, m_AtmSample);
-		vector windWorld = m_Atmosphere.ComputeWindWorld(posWorld, altAGL, dtTotal);
-		vector windBody = F35EFM_Math.TransformDirToLocal(windWorld, m_MatBuf);
-
-		// Accumulate forces/torques over N internal sub-steps (semi-implicit 480 Hz effective rate)
+		// True 480 Hz shadow-kinematic sub-stepping loop (semi-implicit Euler with full 3x3 inertia coupling)
 		float subDt = dtTotal / SUBSTEPS;
-		vector accForceBody = vector.Zero;
-		vector accTorqueBody = vector.Zero;
+		float filtAlpha = F35EFM_Math.Clamp01(subDt / (0.006 + subDt));
 
 		for (int step = 0; step < SUBSTEPS; step++)
 		{
+			vector posWorld = m_ShadowMat[3];
+			float altMSL = posWorld[1];
+			float altAGL = F35EFM_Math.Max(altMSL - groundY, 0.0);
+
+			vector velBody = F35EFM_Math.TransformDirToLocal(shadowVelWorld, m_ShadowMat);
+			vector windBody = F35EFM_Math.TransformDirToLocal(windWorld, m_ShadowMat);
+			vector gravBody = F35EFM_Math.TransformDirToLocal(gravWorld, m_ShadowMat);
+
+			// Attitude angles from updated shadow orthonormal basis (full [-pi, +pi] roll)
+			vector fwd = m_ShadowMat[2];
+			vector right = m_ShadowMat[0];
+			float horiz = Math.Sqrt(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
+			float pitchRad = Math.Atan2(fwd[1], F35EFM_Math.Max(horiz, 1.0e-4));
+			float headingRad = Math.Atan2(fwd[0], fwd[2]);
+			float rollRad = Math.Atan2(-right[1], m_ShadowMat[1][1]);
+
 			m_Air.m_fAltitudeMSL = altMSL;
 			m_Air.m_fAltitudeAGL = altAGL;
-			m_Air.m_vVelWorld = velWorld;
+			m_Air.m_vVelWorld = shadowVelWorld;
 			m_Air.m_vVelBody = velBody;
 			m_Air.m_vWindWorld = windWorld;
 			m_Air.m_vWindBody = windBody;
 			m_Air.m_vRelVelBody = velBody - windBody;
-			m_Air.m_vOmegaBody = omegaBody;
+			m_Air.m_vOmegaBody = shadowOmegaBody;
 			m_Air.m_vGravityBody = gravBody;
 			m_Air.m_fRollRad = rollRad;
 			m_Air.m_fPitchRad = pitchRad;
 			m_Air.m_fHeadingRad = headingRad;
-			m_Air.m_fNz = nz;
-			m_Air.m_fNy = ny;
-			m_Air.m_fNx = nx;
+			m_Air.m_fNx = m_fFiltNx;
+			m_Air.m_fNy = m_fFiltNy;
+			m_Air.m_fNz = m_fFiltNz;
 
-			vector aeroRates = F35EFM_Math.EnfusionOmegaToAeroRates(omegaBody);
+			vector aeroRates = F35EFM_Math.EnfusionOmegaToAeroRates(shadowOmegaBody);
 			m_Air.m_fRollRateP = aeroRates[0];
 			m_Air.m_fPitchRateQ = aeroRates[1];
 			m_Air.m_fYawRateR = aeroRates[2];
@@ -244,8 +311,8 @@ class F35EFM_ControllerComponent : ScriptComponent
 			m_Air.m_fEAS = easMs;
 			m_Air.m_fCAS = casMs;
 
-			// 1. FBW CLAWs
-			m_FBW.Step(m_Input, m_Air, m_Aero.m_Tables, m_Damage, m_Gear.m_bWeightOnWheels, subDt);
+			// 1. Gain-scheduled inner-loop FBW CLAWs
+			m_FBW.Step(m_Input, m_Air, m_Aero.m_Tables, m_ActState, m_Damage, m_Gear.m_bWeightOnWheels, m_Mass.m_fTotalMassKg, subDt);
 
 			// 2. Actuators & dual hydraulics
 			m_Actuators.Step(
@@ -267,14 +334,13 @@ class F35EFM_ControllerComponent : ScriptComponent
 				m_ActState
 			);
 
-			// 3. Hybrid multi-station aerodynamics + buffet
+			// 3. Hybrid multi-station aerodynamics + downwash lag + per-station stores + buffet
 			m_Forces.Clear();
 			m_Aero.Evaluate(
 				m_Air,
 				m_ActState,
 				m_Damage,
-				m_Mass.m_vCgLocal,
-				m_Mass.m_fExternalStoreCD,
+				m_Mass,
 				m_Gear.m_fGearAnim01,
 				subDt,
 				m_Forces.m_vAeroForceBody,
@@ -282,15 +348,17 @@ class F35EFM_ControllerComponent : ScriptComponent
 				m_Forces.m_vBuffetTorqueBody
 			);
 
-			// 4. F135-PW-600 + STOVL propulsion
+			// 4. F135-PW-600 + balanced STOVL propulsion
+			bool allowEngineRun = m_Input.m_bEngineStart && m_Mass.m_fTotalFuelKg > 0.5 && (!m_bStarterInhibit || !m_Gear.m_bWeightOnWheels || m_Propulsion.m_State.m_fN2Pct >= 50.0);
 			m_Propulsion.Step(
 				m_Input.m_fThrottle,
-				m_Input.m_bEngineStart,
-				m_Mass.m_fTotalFuelKg,
+				allowEngineRun,
 				m_ActState.m_fNozzleDeg,
 				m_ActState.m_fLiftFanDoor01,
 				m_FBW.m_fRollPostCmd,
 				m_FBW.m_fYawVaneCmdRad,
+				m_FBW.m_fStovlPitchCmd,
+				m_ActState.m_fLiftFanVaneRad,
 				m_FBW.m_fStovlBlend01,
 				m_AtmSample,
 				m_Air,
@@ -301,22 +369,16 @@ class F35EFM_ControllerComponent : ScriptComponent
 				m_Forces.m_vPropTorqueBody
 			);
 
-			// 5. Fuel burn & dynamic mass/CG/inertia update
+			// 5. Fuel burn & dynamic mass/CG/3x3 inertia update
 			m_Mass.BurnFuel(m_Propulsion.m_State.m_fFuelFlowKgS, m_Damage.m_fFuelLeakRateKgS, subDt);
 			m_Mass.Recompute(m_Gear.m_fGearAnim01);
 
-			// 6. Explicit CG-offset gravity torque: tau_cg = (r_cg - r_body) x (m * g_body)
-			m_Forces.m_vCgGravityTorqueBody = m_Mass.ComputeGravityOffsetTorque(gravBody);
-
-			// 7. Oleo-pneumatic landing gear
-			m_Gear.Step(
-				owner,
-				world,
-				m_MatBuf,
-				velWorld,
-				omegaBody,
+			// 6. Oleo-pneumatic landing gear using cached ground plane (ZERO raycasts)
+			m_Gear.StepSubstep(
+				m_ShadowMat,
+				shadowVelWorld,
+				shadowOmegaBody,
 				m_Mass.m_vCgLocal,
-				m_Input.m_bGearDown,
 				m_Input.m_fYaw,
 				m_Input.m_fBrake,
 				subDt,
@@ -324,26 +386,63 @@ class F35EFM_ControllerComponent : ScriptComponent
 				m_Forces.m_vGearTorqueBody
 			);
 
+			// Aero, Propulsion & Gear moments are all summed directly about dynamic CG
+			m_Forces.m_vCgGravityTorqueBody = vector.Zero;
 			m_Forces.Combine();
-			accForceBody = accForceBody + m_Forces.m_vTotalForceBody;
-			accTorqueBody = accTorqueBody + m_Forces.m_vTotalTorqueBody;
+
+			// 7. Instantaneous force-based body load factor (anti-aliased for FBW G-limiter)
+			float invWeight = 1.0 / F35EFM_Math.Max(m_Mass.m_fTotalMassKg * F35EFM_Math.GRAVITY, 1.0);
+			vector nInst = m_Forces.m_vTotalForceBody * invWeight;
+			m_fFiltNy = m_fFiltNy + (F35EFM_Math.Clamp(nInst[0], -5.0, 5.0) - m_fFiltNy) * filtAlpha;
+			m_fFiltNz = m_fFiltNz + (F35EFM_Math.Clamp(nInst[1], -6.0, 12.0) - m_fFiltNz) * filtAlpha;
+			m_fFiltNx = m_fFiltNx + (F35EFM_Math.Clamp(nInst[2], -5.0, 5.0) - m_fFiltNx) * filtAlpha;
+			m_Air.m_fNy = m_fFiltNy;
+			m_Air.m_fNz = m_fFiltNz;
+			m_Air.m_fNx = m_fFiltNx;
+
+			// 8. Shadow linear semi-implicit Euler integration
+			vector fNonGravWorld = F35EFM_Math.TransformDirToWorld(m_Forces.m_vTotalForceBody, m_ShadowMat);
+			vector accelWorld = fNonGravWorld * (1.0 / F35EFM_Math.Max(m_Mass.m_fTotalMassKg, 1.0)) + gravWorld;
+			shadowVelWorld = shadowVelWorld + accelWorld * subDt;
+			m_ShadowMat[3] = m_ShadowMat[3] + shadowVelWorld * subDt;
+
+			// 9. Shadow rotational semi-implicit Euler: I * omega_dot = tau - omega x (I * omega) - omega x H_rotor
+			vector iOmega = m_Mass.MulInertia(shadowOmegaBody);
+			vector gyroTerm = F35EFM_Math.VectorCross(shadowOmegaBody, iOmega);
+			vector hRotor = m_Propulsion.GetRotorAngularMomentumBody();
+			vector rotorTerm = F35EFM_Math.VectorCross(shadowOmegaBody, hRotor);
+			vector rhsTorque = m_Forces.m_vTotalTorqueBody - gyroTerm - rotorTerm;
+			vector alphaBody = m_Mass.SolveInvInertia(rhsTorque);
+			alphaBody = Vector(
+				F35EFM_Math.Clamp(alphaBody[0], -45.0, 45.0),
+				F35EFM_Math.Clamp(alphaBody[1], -45.0, 45.0),
+				F35EFM_Math.Clamp(alphaBody[2], -45.0, 45.0)
+			);
+			shadowOmegaBody = shadowOmegaBody + alphaBody * subDt;
+			vector shadowOmegaWorld = F35EFM_Math.TransformDirToWorld(shadowOmegaBody, m_ShadowMat);
+			F35EFM_Math.IntegrateBasisMatrix(m_ShadowMat, shadowOmegaWorld, subDt);
 		}
 
-		// Average forces/torques over sub-steps and apply once to Enfusion rigid body
-		float invSub = 1.0 / SUBSTEPS;
-		vector avgForceBody = accForceBody * invSub;
-		vector avgTorqueBody = accTorqueBody * invSub;
+		// Commit net non-gravitational impulse & equivalent torque to Enfusion ONCE per 60 Hz frame
+		physics.SetMass(m_Mass.m_fTotalMassKg);
+		physics.SetInertiaTensorV(Vector(m_Mass.m_fIxx, m_Mass.m_fIyy, m_Mass.m_fIzz));
 
-		if (F35EFM_Math.IsFiniteVec(avgForceBody) && F35EFM_Math.IsFiniteVec(avgTorqueBody))
+		vector deltaVNonGrav = (shadowVelWorld - velWorld0) - gravWorld * dtTotal;
+		vector netImpulseWorld = deltaVNonGrav * m_Mass.m_fTotalMassKg;
+
+		vector finalOmegaWorld = F35EFM_Math.TransformDirToWorld(shadowOmegaBody, m_ShadowMat);
+		vector dOmegaBody0 = F35EFM_Math.TransformDirToLocal(finalOmegaWorld - omegaWorld0, m_MatBuf);
+		vector eqTorqueBody0 = Vector(
+			m_Mass.m_fIxx * dOmegaBody0[0],
+			m_Mass.m_fIyy * dOmegaBody0[1],
+			m_Mass.m_fIzz * dOmegaBody0[2]
+		) * (1.0 / dtTotal);
+		vector netTorqueWorld = F35EFM_Math.TransformDirToWorld(eqTorqueBody0, m_MatBuf);
+
+		if (F35EFM_Math.IsFiniteVec(netImpulseWorld) && F35EFM_Math.IsFiniteVec(netTorqueWorld))
 		{
-			vector forceWorld = F35EFM_Math.TransformDirToWorld(avgForceBody, m_MatBuf);
-			vector torqueWorld = F35EFM_Math.TransformDirToWorld(avgTorqueBody, m_MatBuf);
-			vector cgWorldPos = F35EFM_Math.TransformPointToWorld(m_Mass.m_vCgLocal, m_MatBuf);
-
-			// Apply force at dynamic CG world position (Enfusion signature: force FIRST, world pos SECOND)
-			m_Physics.SetMass(m_Mass.m_fTotalMassKg);
-			m_Physics.ApplyForceAt(forceWorld, cgWorldPos);
-			m_Physics.ApplyTorque(torqueWorld);
+			physics.ApplyImpulse(netImpulseWorld);
+			physics.ApplyTorque(netTorqueWorld);
 		}
 
 		UpdateTelemetry();
@@ -401,6 +500,34 @@ class F35EFM_ControllerComponent : ScriptComponent
 		t.m_fCL = m_Aero.m_fLastCL;
 		t.m_fCD = m_Aero.m_fLastCD;
 		t.m_fCm = m_Aero.m_fLastCm;
+		t.m_fEgtC = m_Propulsion.m_State.m_fEgtC;
+		t.m_fAbBlend01 = m_Propulsion.m_State.m_fAbBlend01;
+		t.m_fRollPostLeftN = m_Propulsion.m_State.m_fRollPostLeftN;
+		t.m_fRollPostRightN = m_Propulsion.m_State.m_fRollPostRightN;
+		t.m_fRamDragN = m_Propulsion.m_State.m_fRamDragN;
+		t.m_fQbarPa = m_Air.m_fQbarPa;
+		t.m_fAirTempK = m_AtmSample.m_fTemperatureK;
+		t.m_fAirPressurePa = m_AtmSample.m_fPressurePa;
+		t.m_fAirDensityKgM3 = m_AtmSample.m_fDensityKgM3;
+		t.m_fTankFuel0Kg = m_Mass.GetTankFuelKg(0);
+		t.m_fTankFuel1Kg = m_Mass.GetTankFuelKg(1);
+		t.m_fTankFuel2Kg = m_Mass.GetTankFuelKg(2);
+		t.m_fTankFuel3Kg = m_Mass.GetTankFuelKg(3);
+		t.m_fTankFuel4Kg = m_Mass.GetTankFuelKg(4);
+		t.m_fVelWorldX = m_Air.m_vVelWorld[0];
+		t.m_fVelWorldY = m_Air.m_vVelWorld[1];
+		t.m_fVelWorldZ = m_Air.m_vVelWorld[2];
+		t.m_fVelBodyX = m_Air.m_vVelBody[0];
+		t.m_fVelBodyY = m_Air.m_vVelBody[1];
+		t.m_fVelBodyZ = m_Air.m_vVelBody[2];
+		t.m_bNoseWoW = m_Gear.m_aStruts[0].m_bInContact;
+		t.m_bLeftWoW = m_Gear.m_aStruts[1].m_bInContact;
+		t.m_bRightWoW = m_Gear.m_aStruts[2].m_bInContact;
+		t.m_bParkingBrake = m_bParkingBrakeCmd;
+		t.m_bGearDownCmd = m_Input.m_bGearDown;
+		t.m_bStovlModeCmd = m_Input.m_bStovlMode;
+		t.m_bEngineStartCmd = m_Input.m_bEngineStart;
+		t.m_bEngineRunning = m_Propulsion.m_State.m_bRunning;
 	}
 
 	// ------------------------------------------------------------------
@@ -421,9 +548,19 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_Input.m_bGearDown = down;
 	}
 
+	bool IsGearDownCmd()
+	{
+		return m_Input.m_bGearDown;
+	}
+
 	void SetStovlMode(bool enabled)
 	{
 		m_Input.m_bStovlMode = enabled;
+	}
+
+	bool IsStovlModeCmd()
+	{
+		return m_Input.m_bStovlMode;
 	}
 
 	void SetEngineStart(bool start)
@@ -431,9 +568,119 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_Input.m_bEngineStart = start;
 	}
 
+	bool IsEngineStartCmd()
+	{
+		return m_Input.m_bEngineStart;
+	}
+
+	void SetParkingBrake(bool on)
+	{
+		m_bParkingBrakeCmd = on;
+		m_Input.m_bParkingBrake = on;
+		if (on)
+			m_Input.m_fBrake = 1.0;
+	}
+
+	bool IsParkingBrakeOn()
+	{
+		return m_bParkingBrakeCmd;
+	}
+
+	void SetStarterInhibit(bool inhibit)
+	{
+		m_bStarterInhibit = inhibit;
+	}
+
+	bool IsStarterInhibited()
+	{
+		return m_bStarterInhibit;
+	}
+
+	void SetManualSpeedbrake(float val01)
+	{
+		m_fManualSpeedbrake01 = F35EFM_Math.Clamp01(val01);
+	}
+
+	float GetManualSpeedbrake()
+	{
+		return m_fManualSpeedbrake01;
+	}
+
+	void RequestTrimReset()
+	{
+		m_FBW.ResetTrim();
+	}
+
+	float GetThrottleInput()
+	{
+		return m_Input.m_fThrottle;
+	}
+
+	float GetTankFuelKg(int idx)
+	{
+		return m_Mass.GetTankFuelKg(idx);
+	}
+
+	float GetTankCapacityKg(int idx)
+	{
+		return m_Mass.GetTankCapacityKg(idx);
+	}
+
+	float GetMaxInternalFuelKg()
+	{
+		return F35EFM_MassBalance.FUEL_MAX_KG;
+	}
+
+	float TransferExternalFuelKg(float addKg)
+	{
+		return m_Mass.AddFuelReverse(addKg);
+	}
+
+	void DumpFuelKg(float dumpKg)
+	{
+		m_Mass.DrainFuelDump(dumpKg);
+	}
+
+	int GetStoreCount()
+	{
+		return m_Mass.GetStoreCount();
+	}
+
+	F35EFM_StoreStation GetStoreStation(int idx)
+	{
+		return m_Mass.GetStore(idx);
+	}
+
 	void SetStoreAttached(int stationIndex, bool attached, float massKg, float externalCD)
 	{
 		m_Mass.SetStoreAttached(stationIndex, attached, massKg, externalCD);
+	}
+
+	IEntity GetPilotEntity()
+	{
+		if (!m_CompartmentMgr)
+		{
+			IEntity owner = GetOwner();
+			if (owner)
+				m_CompartmentMgr = BaseCompartmentManagerComponent.Cast(owner.FindComponent(BaseCompartmentManagerComponent));
+		}
+		if (!m_CompartmentMgr)
+			return null;
+
+		BaseCompartmentSlot slot = m_CompartmentMgr.FindCompartment(0);
+		if (!slot)
+			return null;
+
+		return slot.GetOccupant();
+	}
+
+	bool IsLocalPlayerPilot()
+	{
+		IEntity pilot = GetPilotEntity();
+		if (!pilot)
+			return false;
+		IEntity localEnt = SCR_PlayerController.GetLocalControlledEntity();
+		return localEnt != null && localEnt == pilot;
 	}
 
 	void SetWindWorld(vector windMs)

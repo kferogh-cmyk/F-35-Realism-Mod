@@ -1,310 +1,39 @@
 {
-  "schema": "F35R cockpit hotspot manifest v1",
-  "source": "Blender Plain Axes pivot empties (F35R_Cockpit_Assets.blend) aligned to Driftusy COC_F35_Cockpit.P_O, F35R_RightCockpitPanel.RP_O and F35R_TouchscreenPCD jet-local frames",
+  "schema": "F35R cockpit hotspot manifest v2 (separated left-console gear sub-panel)",
+  "source": "Aligned 1:1 with F35R_LeftCockpitPanel, F35R_RightCockpitPanel, F35R_TouchscreenPCD, and F35R_Cockpit_Assets.blend",
   "blender_axes": "+Y forward, +Z up (exported with -Y forward / Z-up)",
   "enfusion_axes": "+X pilot right, +Y up, +Z forward (jet model space)",
-  "pcd_size_in": [
-    20,
-    8
-  ],
+  "pcd_size_in": [20, 8],
   "pcd_aspect": 2.5,
   "pcd_corners": {
-    "TL": [
-      -0.2713,
-      2.9753,
-      6.7853
-    ],
-    "TR": [
-      0.2713,
-      2.9753,
-      6.7853
-    ],
-    "BR": [
-      0.2713,
-      2.76,
-      6.7589
-    ],
-    "BL": [
-      -0.2713,
-      2.76,
-      6.7589
-    ]
+    "TL": [-0.271, 2.9734, 6.7850],
+    "TR": [0.268, 2.9764, 6.7850],
+    "BR": [0.278, 2.7604, 6.7590],
+    "BL": [-0.279, 2.7604, 6.7590]
   },
   "hotspots": [
-    {
-      "id": "SW_BATT",
-      "label": "BATTERY",
-      "pos": [
-        -0.41,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 131072
-    },
-    {
-      "id": "SW_IPP",
-      "label": "IPP START",
-      "pos": [
-        -0.38,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 262144
-    },
-    {
-      "id": "SW_ENG",
-      "label": "ENGINE START / GEN",
-      "pos": [
-        -0.35,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 1
-    },
-    {
-      "id": "SW_CANOPY",
-      "label": "CANOPY",
-      "pos": [
-        -0.32,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 4
-    },
-    {
-      "id": "SW_LADDER",
-      "label": "LADDER / EJECTION SAFE",
-      "pos": [
-        -0.41,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 16
-    },
-    {
-      "id": "SW_LIGHTS",
-      "label": "EXTERIOR LIGHTS",
-      "pos": [
-        -0.38,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 1048576
-    },
-    {
-      "id": "SW_MASTER_ARM",
-      "label": "MASTER ARM",
-      "pos": [
-        -0.35,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 32
-    },
-    {
-      "id": "SW_GEAR",
-      "label": "LANDING GEAR",
-      "pos": [
-        -0.32,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.016,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 2
-    },
-    {
-      "id": "SW_STOVL",
-      "label": "STOVL CONVERSION",
-      "pos": [
-        -0.295,
-        2.548,
-        6.54
-      ],
-      "radius_m": 0.02,
-      "action": "ACT_FLIGHT_FLAG",
-      "param": 4096
-    },
-    {
-      "id": "SW_GEN_AUX",
-      "label": "GEN / AUX",
-      "pos": [
-        0.32,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "right_index": 0,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_HYD_ISOL",
-      "label": "HYD B ISOL",
-      "pos": [
-        0.35,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "right_index": 1,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_ECS_OBOGS",
-      "label": "ECS / OBOGS",
-      "pos": [
-        0.38,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.014,
-      "right_index": 2,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_FUEL_DUMP",
-      "label": "FUEL DUMP (GUARD)",
-      "pos": [
-        0.41,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.016,
-      "right_index": 3,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_RADAR",
-      "label": "RADAR AESA",
-      "pos": [
-        0.32,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "right_index": 4,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_EOTS",
-      "label": "EOTS FLIR",
-      "pos": [
-        0.35,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "right_index": 5,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_RWR",
-      "label": "RWR / EW",
-      "pos": [
-        0.38,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "right_index": 6,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "SW_CAUT_ACK",
-      "label": "MASTER CAUTION ACK",
-      "pos": [
-        0.41,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.014,
-      "right_index": 7,
-      "action": "ACT_RIGHT_SWITCH"
-    },
-    {
-      "id": "ROT_PCD_BRT",
-      "label": "PCD BRIGHTNESS",
-      "pos": [
-        -0.295,
-        2.662,
-        6.6
-      ],
-      "radius_m": 0.02,
-      "action": "ACT_ROTARY",
-      "param": 1
-    },
-    {
-      "id": "ROT_PANEL_BRT",
-      "label": "PANEL BACKLIGHT",
-      "pos": [
-        0.295,
-        2.662,
-        6.6
-      ],
-      "radius_m": 0.02,
-      "action": "ACT_ROTARY",
-      "param": 2
-    },
-    {
-      "id": "ROT_VOLUME",
-      "label": "INTERCOM VOLUME",
-      "pos": [
-        0.44,
-        2.6324,
-        6.6158
-      ],
-      "radius_m": 0.02,
-      "action": "ACT_ROTARY",
-      "param": 3
-    },
-    {
-      "id": "ROT_TACAN",
-      "label": "TACAN CHANNEL",
-      "pos": [
-        0.44,
-        2.5713,
-        6.6051
-      ],
-      "radius_m": 0.02,
-      "action": "ACT_ROTARY",
-      "param": 4
-    },
-    {
-      "id": "ROT_LASER",
-      "label": "LASER CODE",
-      "pos": [
-        0.44,
-        2.51,
-        6.595
-      ],
-      "radius_m": 0.02,
-      "action": "ACT_ROTARY",
-      "param": 6
-    },
-    {
-      "id": "HANDLE_EJECT",
-      "label": "EJECTION HANDLE",
-      "pos": [
-        0.0,
-        2.12,
-        6.3
-      ],
-      "radius_m": 0.032,
-      "action": "ACT_FLIGHT_EJECT"
-    }
+    { "id": "SW_BATT",       "label": "BATTERY",            "pos": [-0.4200, 2.6337, 6.6088], "radius_m": 0.015, "action": "ACT_FLIGHT_FLAG", "param": 131072 },
+    { "id": "SW_IPP",        "label": "IPP START",          "pos": [-0.3900, 2.6337, 6.6088], "radius_m": 0.015, "action": "ACT_FLIGHT_FLAG", "param": 262144 },
+    { "id": "SW_ENG",        "label": "ENGINE START/STOP",  "pos": [-0.3600, 2.6337, 6.6088], "radius_m": 0.016, "action": "ACT_FLIGHT_FLAG", "param": 1 },
+    { "id": "SW_CANOPY",     "label": "CANOPY",             "pos": [-0.3300, 2.6337, 6.6088], "radius_m": 0.015, "action": "ACT_FLIGHT_FLAG", "param": 4 },
+    { "id": "SW_PARKBRAKE",  "label": "PARKING BRAKE",      "pos": [-0.4200, 2.5864, 6.6005], "radius_m": 0.015, "action": "ACT_FLIGHT_FLAG", "param": 16 },
+    { "id": "SW_LIGHTS",     "label": "EXTERIOR LIGHTS",    "pos": [-0.3900, 2.5864, 6.6005], "radius_m": 0.015, "action": "ACT_FLIGHT_FLAG", "param": 1048576 },
+    { "id": "SW_MASTER_ARM", "label": "MASTER ARM",         "pos": [-0.3600, 2.5864, 6.6005], "radius_m": 0.016, "action": "ACT_FLIGHT_FLAG", "param": 32 },
+    { "id": "SW_STOVL",      "label": "STOVL CONVERSION",   "pos": [-0.3300, 2.5864, 6.6005], "radius_m": 0.016, "action": "ACT_FLIGHT_FLAG", "param": 4096 },
+    { "id": "SW_GEAR",       "label": "LANDING GEAR LEVER", "pos": [-0.2580, 2.6492, 6.6404], "radius_m": 0.024, "action": "ACT_FLIGHT_FLAG", "param": 2 },
+    { "id": "SW_GEN_AUX",    "label": "GEN AUTO",           "pos": [0.3200, 2.6324, 6.6158],  "radius_m": 0.015, "right_index": 0, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_HYD_ISOL",   "label": "HYD B ISOL",         "pos": [0.3500, 2.6324, 6.6158],  "radius_m": 0.015, "right_index": 1, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_ECS_OBOGS",  "label": "ECS / OBOGS",        "pos": [0.3800, 2.6324, 6.6158],  "radius_m": 0.015, "right_index": 2, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_FUEL_DUMP",  "label": "FUEL DUMP (GUARD)",  "pos": [0.4100, 2.6324, 6.6158],  "radius_m": 0.016, "right_index": 3, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_RADAR",      "label": "RADAR AESA",         "pos": [0.3200, 2.5713, 6.6051],  "radius_m": 0.015, "right_index": 4, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_EOTS",       "label": "EOTS FLIR",          "pos": [0.3500, 2.5713, 6.6051],  "radius_m": 0.015, "right_index": 5, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_RWR",        "label": "RWR / EW",           "pos": [0.3800, 2.5713, 6.6051],  "radius_m": 0.015, "right_index": 6, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "SW_CAUT_ACK",   "label": "MASTER CAUTION ACK", "pos": [0.4100, 2.5713, 6.6051],  "radius_m": 0.015, "right_index": 7, "action": "ACT_RIGHT_SWITCH" },
+    { "id": "ROT_PCD_BRT",   "label": "PCD BRIGHTNESS",     "pos": [-0.2950, 2.6620, 6.6000], "radius_m": 0.020, "action": "ACT_ROTARY", "param": 1 },
+    { "id": "ROT_PANEL_BRT", "label": "PANEL BACKLIGHT",    "pos": [0.2950, 2.6620, 6.6000],  "radius_m": 0.020, "action": "ACT_ROTARY", "param": 2 },
+    { "id": "ROT_VOLUME",    "label": "INTERCOM VOLUME",    "pos": [0.4400, 2.6324, 6.6158],  "radius_m": 0.020, "action": "ACT_ROTARY", "param": 3 },
+    { "id": "ROT_TACAN",     "label": "TACAN CHANNEL",      "pos": [0.4400, 2.5713, 6.6051],  "radius_m": 0.020, "action": "ACT_ROTARY", "param": 4 },
+    { "id": "ROT_LASER",     "label": "LASER CODE",         "pos": [0.4400, 2.5100, 6.5950],  "radius_m": 0.020, "action": "ACT_ROTARY", "param": 6 },
+    { "id": "HANDLE_EJECT",  "label": "EJECTION HANDLE",    "pos": [0.0000, 2.1200, 6.3000],  "radius_m": 0.032, "action": "ACT_FLIGHT_EJECT" }
   ]
 }

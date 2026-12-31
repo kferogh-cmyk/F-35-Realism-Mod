@@ -1,336 +1,157 @@
 //------------------------------------------------------------------------------------------------
-//! Electrical / cold-start bus states for the F-35B DCS Realism Mod.
-//! Ordered strictly so comparisons (`>= BATT`, `>= IPP`, `== MAIN_GEN`) remain meaningful.
-//------------------------------------------------------------------------------------------------
-enum EF35R_PowerState
-{
-	OFF = 0,
-	BATT = 1,
-	IPP = 2,
-	MAIN_GEN = 3
-}
-
-//------------------------------------------------------------------------------------------------
-[ComponentEditorProps(category: "F35R/Power", description: "Multiplayer-replicated F-35B DCS electrical bus, cold-start gating, Master Arm & WoW interlock.")]
+[ComponentEditorProps(category: "F35R/Power", description: "F-35B 270V DC / 28V DC electrical bus & cold-and-dark boot controller bound directly to F35_EFM.")]
 class F35R_ElectricalBusComponentClass : ScriptComponentClass
 {
 }
 
 //------------------------------------------------------------------------------------------------
-//! Replicated aircraft electrical bus and realism switches.
-//!
-//! Bit layout of `m_iBusPacked`:
-//!  - Bits 0..1 (`& 3`): `EF35R_PowerState` (`OFF`, `BATT`, `IPP`, `MAIN_GEN`)
-//!  - Bit 2 (`4`): Master Arm armed
-//!  - Bit 3 (`8`): Weight-on-Wheels (`m_bWeightOnWheels || m_bOnBelly`)
-//!  - Bit 4 (`16`): Emergency 28 V bus (airborne MAIN GEN loss; radar/weapons shed, EFI/HMDS/CLAW/FWS kept)
+//! Models the F-35B's 28V DC battery bus, IPP emergency generator, and 270V DC main PMG generator.
+//! Drives avionics boot splash, HMDS/PCD power gating, and starter-inhibit interlock on F35_EFM.
 //------------------------------------------------------------------------------------------------
 class F35R_ElectricalBusComponent : ScriptComponent
 {
-	protected static const int BUS_POWER_MASK = 3;
-	protected static const int BUS_MASTERARM_BIT = 4;
-	protected static const int BUS_WOW_BIT = 8;
-	static const int BUS_EMER_PWR_BIT = 16;
-	protected static const float EVAL_INTERVAL_S = 0.1; // 10 Hz server-only evaluation
+	[Attribute("1", UIWidgets.CheckBox, "Spawn aircraft cold & dark (Battery OFF).", category: "F35R Power")]
+	protected bool m_bStartColdAndDark;
 
-	[Attribute("1", UIWidgets.CheckBox, "Spawn cold & dark with Master Arm SAFE.", category: "F35R Electrical")]
-	protected bool m_bColdAndDarkSpawn;
+	[RplProp()]
+	protected bool m_bBatteryOn;
 
-	[Attribute("1", UIWidgets.CheckBox, "Weight-on-Wheels squat switch prevents Master Arm on ground.", category: "F35R Electrical")]
-	protected bool m_bWoWPreventsMasterArm;
+	[RplProp()]
+	protected bool m_bIppGenOnline;
 
-	[Attribute("1", UIWidgets.CheckBox, "Re-enable realistic friendly fire on all weapons, ordnance, cannon, and blasts.", category: "F35R Realism")]
-	protected bool m_bEnableFriendlyFire;
+	[RplProp()]
+	protected bool m_bMainGenOnline;
 
-	[RplProp(onRplName: "OnBusPackedChanged")]
-	protected int m_iBusPacked;
-
-	protected COC_F35_FlightComponent m_Flight;
+	protected F35EFM_ControllerComponent m_Efm;
 	protected RplComponent m_Rpl;
-	protected float m_fEvalAccum;
+	protected float m_fBootProgress01;
+	protected bool m_bPrevAvionics;
 
-	protected int m_iPrevPower = -1;
-	protected bool m_bPrevMasterArm;
-	protected bool m_bPrevWoW;
-	protected bool m_bMainGenAirborneLatch;
-
-	protected ref ScriptInvokerInt2 m_OnPowerStateChanged;
-	protected ref ScriptInvokerBool m_OnMasterArmChanged;
-	protected ref ScriptInvokerBool m_OnWoWChanged;
-
-	//------------------------------------------------------------------------------------------------
-	//! Invoked with `(int newState, int oldState)` when `EF35R_PowerState` changes.
-	ScriptInvokerInt2 GetOnPowerStateChanged()
-	{
-		if (!m_OnPowerStateChanged)
-			m_OnPowerStateChanged = new ScriptInvokerInt2();
-
-		return m_OnPowerStateChanged;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	//! Invoked with `(bool armed)` when Master Arm changes.
-	ScriptInvokerBool GetOnMasterArmChanged()
-	{
-		if (!m_OnMasterArmChanged)
-			m_OnMasterArmChanged = new ScriptInvokerBool();
-
-		return m_OnMasterArmChanged;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	//! Invoked with `(bool wow)` when Weight-on-Wheels changes.
-	ScriptInvokerBool GetOnWoWChanged()
-	{
-		if (!m_OnWoWChanged)
-			m_OnWoWChanged = new ScriptInvokerBool();
-
-		return m_OnWoWChanged;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	// Public Query API
-	//------------------------------------------------------------------------------------------------
-	EF35R_PowerState GetPowerState()
-	{
-		int p = m_iBusPacked & BUS_POWER_MASK;
-		if (p == 1)
-			return EF35R_PowerState.BATT;
-		if (p == 2)
-			return EF35R_PowerState.IPP;
-		if (p == 3)
-			return EF35R_PowerState.MAIN_GEN;
-		return EF35R_PowerState.OFF;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsAvionicsPowered()
-	{
-		return GetPowerState() >= EF35R_PowerState.BATT;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsEmergencyPowerActive()
-	{
-		return (m_iBusPacked & BUS_EMER_PWR_BIT) != 0;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	string GetPowerStateLabel()
-	{
-		if (IsEmergencyPowerActive())
-			return "EMER 28V";
-
-		EF35R_PowerState p = GetPowerState();
-		if (p == EF35R_PowerState.MAIN_GEN)
-			return "MAIN GEN";
-		if (p == EF35R_PowerState.IPP)
-			return "IPP";
-		if (p == EF35R_PowerState.BATT)
-			return "BATT";
-		return "OFF";
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsIppOnline()
-	{
-		return GetPowerState() >= EF35R_PowerState.IPP;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsMainGenOnline()
-	{
-		return GetPowerState() == EF35R_PowerState.MAIN_GEN;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsMasterArmOn()
-	{
-		return (m_iBusPacked & BUS_MASTERARM_BIT) != 0;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsWeightOnWheels()
-	{
-		return (m_iBusPacked & BUS_WOW_BIT) != 0;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool IsFriendlyFireEnabled()
-	{
-		return m_bEnableFriendlyFire;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	bool CanArmMasterArm()
-	{
-		if (!m_Flight || m_Flight.IsDestroyed())
-			return false;
-
-		if (GetPowerState() < EF35R_PowerState.MAIN_GEN)
-			return false;
-
-		if (m_bWoWPreventsMasterArm && IsWeightOnWheels())
-			return false;
-
-		return true;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	void RequestSetMasterArm(bool armed)
-	{
-		if (!m_Flight)
-			return;
-
-		if (m_Flight.HasFlag(COC_F35_FlightComponent.F_MASTERARM) != armed)
-			m_Flight.RequestToggle(COC_F35_FlightComponent.F_MASTERARM);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	// Lifecycle
-	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
-
-		m_Flight = COC_F35_FlightComponent.Cast(owner.FindComponent(COC_F35_FlightComponent));
+		m_Efm = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
 
-		if (IsAuthority())
+		if (!m_bStartColdAndDark)
 		{
-			SetEventMask(owner, EntityEvent.FRAME);
-
-			if (m_bColdAndDarkSpawn && GetGame() && GetGame().GetCallqueue())
-				GetGame().GetCallqueue().CallLater(ApplyColdAndDarkServer, 0, false);
+			m_bBatteryOn = true;
+			m_bIppGenOnline = false;
+			m_bMainGenOnline = true;
+			m_fBootProgress01 = 1.0;
 		}
-
-		OnBusPackedChanged();
+		else
+		{
+			m_bBatteryOn = false;
+			m_bIppGenOnline = false;
+			m_bMainGenOnline = false;
+			m_fBootProgress01 = 0.0;
+		}
+		SetEventMask(owner, EntityEvent.FRAME);
 	}
 
-	//------------------------------------------------------------------------------------------------
-	override void OnDelete(IEntity owner)
-	{
-		if (GetGame() && GetGame().GetCallqueue())
-			GetGame().GetCallqueue().Remove(ApplyColdAndDarkServer);
-
-		super.OnDelete(owner);
-	}
-
-	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
-		if (!IsAuthority())
-			return;
-
-		m_fEvalAccum += timeSlice;
-		if (m_fEvalAccum < EVAL_INTERVAL_S)
-			return;
-
-		m_fEvalAccum = 0;
-		EvaluateBusServer();
+		float dt = Math.Clamp(timeSlice, 0.0, 0.1);
+		bool avail = IsAvionicsPowered();
+		if (avail)
+			m_fBootProgress01 = Math.Clamp(m_fBootProgress01 + dt / 1.4, 0.0, 1.0);
+		else
+			m_fBootProgress01 = 0.0;
+		m_bPrevAvionics = avail;
 	}
 
-	//------------------------------------------------------------------------------------------------
-	protected void ApplyColdAndDarkServer()
+	void SetBatteryOnServer(bool on)
 	{
-		if (!IsAuthority() || !m_Flight)
+		if (m_bBatteryOn == on)
 			return;
-
-		m_Flight.F35R_ApplyColdStartServer();
-		EvaluateBusServer();
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void EvaluateBusServer()
-	{
-		EF35R_PowerState power = EF35R_PowerState.OFF;
-		if (m_Flight && !m_Flight.IsDestroyed())
+		m_bBatteryOn = on;
+		if (!on)
 		{
-			if (m_Flight.HasFlag(COC_F35_FlightComponent.F_ENGINE) && m_Flight.IsEngineStable())
-				power = EF35R_PowerState.MAIN_GEN;
-			else if (m_Flight.HasFlag(COC_F35_FlightComponent.F_BATT) && m_Flight.HasFlag(COC_F35_FlightComponent.F_IPP) && m_Flight.m_fIpp >= 0.9)
-				power = EF35R_PowerState.IPP;
-			else if (m_Flight.HasFlag(COC_F35_FlightComponent.F_BATT))
-				power = EF35R_PowerState.BATT;
+			m_bIppGenOnline = false;
+			m_bMainGenOnline = false;
+			m_fBootProgress01 = 0.0;
 		}
-
-		bool wow = m_Flight && (m_Flight.m_bWeightOnWheels || m_Flight.m_bOnBelly);
-
-		// Enforce Master Arm safety interlock on server
-		if (m_Flight && m_Flight.HasFlag(COC_F35_FlightComponent.F_MASTERARM))
-		{
-			if (power < EF35R_PowerState.MAIN_GEN || (m_bWoWPreventsMasterArm && wow) || m_Flight.IsDestroyed())
-				m_Flight.F35R_ForceClearMasterArmServer();
-		}
-
-		bool armed = m_Flight && m_Flight.HasFlag(COC_F35_FlightComponent.F_MASTERARM);
-
-		// Emergency bus: latched once MAIN GEN was online airborne, engaged when it is then lost with BATT on
-		bool battOn = m_Flight && m_Flight.HasFlag(COC_F35_FlightComponent.F_BATT);
-		if (wow || !battOn)
-			m_bMainGenAirborneLatch = false;
-		else if (power == EF35R_PowerState.MAIN_GEN)
-			m_bMainGenAirborneLatch = true;
-
-		bool emer = m_bMainGenAirborneLatch && battOn && !wow && power < EF35R_PowerState.MAIN_GEN && !m_Flight.IsDestroyed();
-
-		int packed = (int)power;
-		if (armed)
-			packed = packed | BUS_MASTERARM_BIT;
-		if (wow)
-			packed = packed | BUS_WOW_BIT;
-		if (emer)
-			packed = packed | BUS_EMER_PWR_BIT;
-
-		if (packed != m_iBusPacked)
-		{
-			m_iBusPacked = packed;
+		if (m_Rpl && m_Rpl.IsMaster())
 			Replication.BumpMe();
-			OnBusPackedChanged();
-		}
 	}
 
-	//------------------------------------------------------------------------------------------------
-	protected void OnBusPackedChanged()
+	void SetIppGenOnlineServer(bool online)
 	{
-		int newPower = m_iBusPacked & BUS_POWER_MASK;
-		bool newArmed = (m_iBusPacked & BUS_MASTERARM_BIT) != 0;
-		bool newWoW = (m_iBusPacked & BUS_WOW_BIT) != 0;
-
-		if (m_iPrevPower == -1)
-		{
-			m_iPrevPower = newPower;
-			m_bPrevMasterArm = newArmed;
-			m_bPrevWoW = newWoW;
+		if (m_bIppGenOnline == online)
 			return;
-		}
-
-		if (newPower != m_iPrevPower)
-		{
-			int oldPower = m_iPrevPower;
-			m_iPrevPower = newPower;
-			if (m_OnPowerStateChanged)
-				m_OnPowerStateChanged.Invoke(newPower, oldPower);
-		}
-
-		if (newArmed != m_bPrevMasterArm)
-		{
-			m_bPrevMasterArm = newArmed;
-			if (m_OnMasterArmChanged)
-				m_OnMasterArmChanged.Invoke(newArmed);
-		}
-
-		if (newWoW != m_bPrevWoW)
-		{
-			m_bPrevWoW = newWoW;
-			if (m_OnWoWChanged)
-				m_OnWoWChanged.Invoke(newWoW);
-		}
+		m_bIppGenOnline = online;
+		if (m_Rpl && m_Rpl.IsMaster())
+			Replication.BumpMe();
 	}
 
-	//------------------------------------------------------------------------------------------------
-	protected bool IsAuthority()
+	void SetMainGenOnlineServer(bool online)
 	{
-		return !m_Rpl || m_Rpl.IsMaster();
+		if (m_bMainGenOnline == online)
+			return;
+		m_bMainGenOnline = online;
+		if (m_Rpl && m_Rpl.IsMaster())
+			Replication.BumpMe();
+	}
+
+	bool IsBatteryOn()
+	{
+		return m_bBatteryOn;
+	}
+
+	bool IsIppGenOnline()
+	{
+		return m_bIppGenOnline;
+	}
+
+	bool IsMainGenOnline()
+	{
+		return m_bMainGenOnline;
+	}
+
+	bool IsAvionicsPowered()
+	{
+		return m_bBatteryOn || m_bIppGenOnline || m_bMainGenOnline;
+	}
+
+	bool IsBootComplete()
+	{
+		return IsAvionicsPowered() && m_fBootProgress01 >= 0.99;
+	}
+
+	float GetBootProgress01()
+	{
+		return m_fBootProgress01;
+	}
+
+	float GetBusVoltage28V()
+	{
+		if (m_bMainGenOnline)
+			return 28.4;
+		if (m_bIppGenOnline)
+			return 27.8;
+		if (m_bBatteryOn)
+			return 24.6;
+		return 0.0;
+	}
+
+	float GetBusVoltage270V()
+	{
+		if (m_bMainGenOnline)
+			return 270.0;
+		if (m_bIppGenOnline)
+			return 264.0;
+		return 0.0;
+	}
+
+	string GetBusLabel()
+	{
+		if (m_bMainGenOnline)
+			return "270V MAIN GEN";
+		if (m_bIppGenOnline)
+			return "270V IPP GEN";
+		if (m_bBatteryOn)
+			return "28V BATT";
+		return "BUS OFF";
 	}
 }

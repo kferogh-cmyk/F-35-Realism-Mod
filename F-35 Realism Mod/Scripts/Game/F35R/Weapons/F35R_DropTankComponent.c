@@ -26,8 +26,7 @@ class F35R_DropTankComponent : ScriptComponent
 	[RplProp()]
 	protected float m_fExtFuelKg;
 
-	protected COC_F35_FlightComponent m_Flight;
-	protected F35R_FlightModelComponent m_FM;
+	protected F35EFM_ControllerComponent m_Efm;
 	protected RplComponent m_Rpl;
 	protected float m_fTransferAccum;
 
@@ -41,8 +40,7 @@ class F35R_DropTankComponent : ScriptComponent
 	{
 		super.OnPostInit(owner);
 
-		m_Flight = COC_F35_FlightComponent.Cast(owner.FindComponent(COC_F35_FlightComponent));
-		m_FM = F35R_FlightModelComponent.Cast(owner.FindComponent(F35R_FlightModelComponent));
+		m_Efm = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
 
 		if (IsAuthority())
@@ -64,9 +62,8 @@ class F35R_DropTankComponent : ScriptComponent
 		if (!IsAuthority())
 			return;
 
-		if (m_Flight && m_Flight.IsDestroyed() && m_iTankMode != TANK_NONE)
+		if (m_iTankMode != TANK_NONE && !m_Efm)
 		{
-			ServerJettisonTanks();
 			return;
 		}
 
@@ -77,21 +74,21 @@ class F35R_DropTankComponent : ScriptComponent
 		float dt = m_fTransferAccum;
 		m_fTransferAccum = 0.0;
 
-		if (m_iTankMode == TANK_NONE || m_fExtFuelKg <= 0.01 || !m_Flight || m_Flight.IsDestroyed())
+		if (m_iTankMode == TANK_NONE || m_fExtFuelKg <= 0.01 || !m_Efm)
 			return;
 
-		float maxInternal = 6123.0;
-		if (m_FM)
-			maxInternal = m_FM.GetMaxFuelKg();
-
-		float curInternal = m_Flight.F35R_GetFuelKg();
+		float maxInternal = m_Efm.GetMaxInternalFuelKg();
+		F35EFM_TelemetryState dtTel = m_Efm.GetTelemetry();
+		float curInternal = 0.0;
+		if (dtTel)
+			curInternal = dtTel.m_fFuelKg;
 		float space = maxInternal - curInternal;
 		if (space > 5.0)
 		{
 			float moveKg = Math.Min(Math.Min(TRANSFER_RATE_KGS * dt, m_fExtFuelKg), space);
 			float before = m_fExtFuelKg;
-			m_fExtFuelKg = Math.Max(0.0, m_fExtFuelKg - moveKg);
-			m_Flight.F35R_AddFuelServer(moveKg);
+			float added = m_Efm.TransferExternalFuelKg(moveKg);
+			m_fExtFuelKg = Math.Max(0.0, m_fExtFuelKg - added);
 
 			if (Math.Floor(before / 20.0) != Math.Floor(m_fExtFuelKg / 20.0))
 				Replication.BumpMe();
@@ -120,10 +117,10 @@ class F35R_DropTankComponent : ScriptComponent
 
 	protected void ServerCycleTankMode()
 	{
-		if (!m_Flight || m_Flight.IsDestroyed())
+		if (!m_Efm)
 			return;
-
-		if (!m_Flight.m_bWeightOnWheels || m_Flight.GetSpeedKmh() > 5.0)
+		F35EFM_TelemetryState cTel = m_Efm.GetTelemetry();
+		if (!cTel || !cTel.m_bWeightOnWheels || cTel.m_fTASMs * 3.6 > 5.0)
 			return;
 
 		m_iTankMode = (m_iTankMode + 1) % 3;
@@ -191,7 +188,7 @@ class F35R_DropTankComponent : ScriptComponent
 		ClearVisuals(owner);
 		m_iBuiltMode = m_iTankMode;
 
-		if (prevMode > TANK_NONE && m_iTankMode == TANK_NONE && m_Flight && !m_Flight.IsDestroyed() && m_Flight.IsLocalPilot())
+		if (prevMode > TANK_NONE && m_iTankMode == TANK_NONE && m_Efm && m_Efm.IsLocalPlayerPilot())
 		{
 			SoundComponent snd = COC_F35_Audio.FindSound(owner);
 			if (snd)
