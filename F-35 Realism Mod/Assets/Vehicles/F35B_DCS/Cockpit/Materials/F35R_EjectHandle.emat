@@ -1,7 +1,7 @@
 MatPBRBasic {
  Color 0.78 0.62 0.04 1
- MetalnessScale 0.1
- RoughnessScale 0.55
  CastShadow 0
  SurfaceProperties "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+ RoughnessScale 0.55
+ MetalnessScale 0.1
 }

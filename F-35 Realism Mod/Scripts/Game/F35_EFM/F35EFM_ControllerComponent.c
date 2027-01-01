@@ -21,7 +21,7 @@ class F35EFM_ControllerComponent : ScriptComponent
 	[Attribute(defvalue: "1", desc: "Start with parking brake engaged")]
 	protected bool m_bSpawnParkingBrake;
 
-	[Attribute(defvalue: "4200", desc: "Initial fuel load (kg, max 6123)")]
+	[Attribute(defvalue: "2600", desc: "Initial fuel load (kg, max 6123; 2600 kg is hover-capable combat VL load)")]
 	protected float m_fInitialFuelKg;
 
 	[Attribute(defvalue: "0.0", desc: "Initial atmospheric turbulence intensity (0..1)")]
@@ -47,6 +47,15 @@ class F35EFM_ControllerComponent : ScriptComponent
 
 	protected RplComponent m_RplComp;
 	protected BaseCompartmentManagerComponent m_CompartmentMgr;
+	protected bool m_bHydBIsolated;
+	protected int m_iStovlIfpcMode; // 1=Wingborne, 2=Doors/Clutch Pre-pos, 3=Clutch/IGV Spool, 4=Jetborne Lock
+	protected SCR_DamageManagerComponent m_DmgMgr;
+	protected float m_fOverGTimerS;
+	protected float m_fOverSpeedTimerS;
+	protected float m_fOverEgtTimerS;
+	protected float m_fPrevHealthScaled;
+	protected bool m_bAirframeBurning;
+	protected bool m_bPrevWoWDmg;
 	protected float m_fPrevAlphaRad;
 	protected float m_fPrevBetaRad;
 	protected float m_fFiltNx;
@@ -60,10 +69,19 @@ class F35EFM_ControllerComponent : ScriptComponent
 	protected bool m_bPrevGearKey;
 	protected bool m_bPrevStovlKey;
 	protected bool m_bPrevEngineKey;
+	protected float m_fKbThrottle01;
+	protected bool m_bWeaponFireCmd;
+	protected bool m_bWeaponCycleEdge;
+	protected bool m_bCountermeasureEdge;
+	protected bool m_bStoreJettisonEdge;
+	protected bool m_bPrevWeapCycleKey;
+	protected bool m_bPrevCmKey;
+	protected bool m_bPrevJettKey;
 
-	// Pre-allocated scratch buffers used inside EOnSimulate
+	// Pre-allocated scratch buffers used inside EOnSimulate & GetPilotEntity
 	protected vector m_MatBuf[4];
 	protected vector m_ShadowMat[4];
+	protected ref array<BaseCompartmentSlot> m_aCompartments = {};
 
 	override void OnPostInit(IEntity owner)
 	{
@@ -95,6 +113,14 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_bPrevGearKey = false;
 		m_bPrevStovlKey = false;
 		m_bPrevEngineKey = false;
+		m_fKbThrottle01 = 0.0;
+		m_bWeaponFireCmd = false;
+		m_bWeaponCycleEdge = false;
+		m_bCountermeasureEdge = false;
+		m_bStoreJettisonEdge = false;
+		m_bPrevWeapCycleKey = false;
+		m_bPrevCmKey = false;
+		m_bPrevJettKey = false;
 		m_Air.Reset();
 		m_ActState.Reset();
 		m_Damage.Reset();
@@ -115,11 +141,20 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_fFiltNz = 1.0;
 		m_bPhysicsConfigured = false;
 		m_bExternalInputOverride = false;
+		m_bHydBIsolated = false;
+		m_iStovlIfpcMode = 1;
+		m_fOverGTimerS = 0.0;
+		m_fOverSpeedTimerS = 0.0;
+		m_fOverEgtTimerS = 0.0;
+		m_fPrevHealthScaled = 1.0;
+		m_bAirframeBurning = false;
+		m_bPrevWoWDmg = false;
+		m_DmgMgr = SCR_DamageManagerComponent.Cast(owner.FindComponent(SCR_DamageManagerComponent));
 
 		m_RplComp = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_CompartmentMgr = BaseCompartmentManagerComponent.Cast(owner.FindComponent(BaseCompartmentManagerComponent));
 
-		SetEventMask(owner, EntityEvent.INIT | EntityEvent.SIMULATE);
+		SetEventMask(owner, EntityEvent.INIT | EntityEvent.FRAME | EntityEvent.SIMULATE);
 	}
 
 	override void EOnInit(IEntity owner)
@@ -145,9 +180,11 @@ class F35EFM_ControllerComponent : ScriptComponent
 	}
 
 	//! Reads pilot flight inputs from Enfusion InputManager (zero heap allocations).
-	protected void PollPilotInput()
+	protected void PollPilotInput(float dt)
 	{
-		if (m_bExternalInputOverride)
+		if (m_bExternalInputOverride || System.IsConsoleApp())
+			return;
+		if (!IsLocalPlayerPilot())
 			return;
 
 		InputManager im = GetGame().GetInputManager();
@@ -158,7 +195,24 @@ class F35EFM_ControllerComponent : ScriptComponent
 		m_Input.m_fPitch = F35EFM_Math.Clamp(im.GetActionValue("F35EFM_Pitch"), -1.0, 1.0);
 		m_Input.m_fRoll = F35EFM_Math.Clamp(im.GetActionValue("F35EFM_Roll"), -1.0, 1.0);
 		m_Input.m_fYaw = F35EFM_Math.Clamp(im.GetActionValue("F35EFM_Yaw"), -1.0, 1.0);
-		m_Input.m_fThrottle = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Throttle"));
+
+		float analogThr = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Throttle"));
+		float thrInc = im.GetActionValue("F35EFM_ThrottleInc");
+		float thrDec = im.GetActionValue("F35EFM_ThrottleDec");
+		if (thrInc > 0.5 || thrDec > 0.5)
+		{
+			m_fKbThrottle01 = F35EFM_Math.Clamp01(m_fKbThrottle01 + (thrInc - thrDec) * 0.55 * dt);
+			m_Input.m_fThrottle = m_fKbThrottle01;
+		}
+		else if (analogThr > 0.01)
+		{
+			m_fKbThrottle01 = analogThr;
+			m_Input.m_fThrottle = analogThr;
+		}
+		else
+		{
+			m_Input.m_fThrottle = m_fKbThrottle01;
+		}
 
 		float rawBrake = F35EFM_Math.Clamp01(im.GetActionValue("F35EFM_Brake"));
 		if (m_bParkingBrakeCmd)
@@ -202,6 +256,27 @@ class F35EFM_ControllerComponent : ScriptComponent
 				m_Input.m_bEngineStart = true;
 		}
 		m_bPrevEngineKey = engKey;
+
+		m_bWeaponFireCmd = im.GetActionValue("F35EFM_WeaponFire") > 0.5;
+		bool wcKey = im.GetActionValue("F35EFM_WeaponCycle") > 0.5;
+		m_bWeaponCycleEdge = wcKey && !m_bPrevWeapCycleKey;
+		m_bPrevWeapCycleKey = wcKey;
+
+		bool cmKey = im.GetActionValue("F35EFM_Countermeasure") > 0.5;
+		m_bCountermeasureEdge = cmKey && !m_bPrevCmKey;
+		m_bPrevCmKey = cmKey;
+
+		bool jettKey = im.GetActionValue("F35EFM_StoreJettison") > 0.5;
+		m_bStoreJettisonEdge = jettKey && !m_bPrevJettKey;
+		m_bPrevJettKey = jettKey;
+	}
+
+	override void EOnFrame(IEntity owner, float timeSlice)
+	{
+		if (!owner)
+			return;
+		float dt = F35EFM_Math.Clamp(timeSlice, 0.0, 0.1);
+		PollPilotInput(dt);
 	}
 
 	override void EOnSimulate(IEntity owner, float timeSlice)
@@ -220,7 +295,6 @@ class F35EFM_ControllerComponent : ScriptComponent
 			return;
 
 		float dtTotal = F35EFM_Math.Clamp(timeSlice, 0.0005, 0.05);
-		PollPilotInput();
 
 		owner.GetWorldTransform(m_MatBuf);
 		F35EFM_Math.CopyTransform(m_MatBuf, m_ShadowMat);
@@ -314,7 +388,8 @@ class F35EFM_ControllerComponent : ScriptComponent
 			// 1. Gain-scheduled inner-loop FBW CLAWs
 			m_FBW.Step(m_Input, m_Air, m_Aero.m_Tables, m_ActState, m_Damage, m_Gear.m_bWeightOnWheels, m_Mass.m_fTotalMassKg, subDt);
 
-			// 2. Actuators & dual hydraulics
+			// 2. Actuators & dual hydraulics (wires cockpit SYS_HYD_B_ISOL directly into pressure/rate limits)
+			m_Actuators.SetHydBIsolated(m_bHydBIsolated);
 			m_Actuators.Step(
 				m_FBW.m_fTailLCmdRad,
 				m_FBW.m_fTailRCmdRad,
@@ -333,6 +408,16 @@ class F35EFM_ControllerComponent : ScriptComponent
 				subDt,
 				m_ActState
 			);
+
+			// 4-Mode STOVL IFPC state machine
+			if (!m_Input.m_bStovlMode && m_ActState.m_fNozzleDeg < 2.0)
+				m_iStovlIfpcMode = 1;
+			else if (m_ActState.m_fLiftFanDoor01 < 0.90)
+				m_iStovlIfpcMode = 2;
+			else if (m_ActState.m_fNozzleDeg < 80.0 || m_FBW.m_fStovlBlend01 < 0.85)
+				m_iStovlIfpcMode = 3;
+			else
+				m_iStovlIfpcMode = 4;
 
 			// 3. Hybrid multi-station aerodynamics + downwash lag + per-station stores + buffet
 			m_Forces.Clear();
@@ -445,7 +530,107 @@ class F35EFM_ControllerComponent : ScriptComponent
 			physics.ApplyTorque(netTorqueWorld);
 		}
 
+		EvaluateDamageAndExceedances(dtTotal);
 		UpdateTelemetry();
+	}
+
+	//! Mutates all 12 F35EFM_DamageState fields from real Enfusion damage events + flight-envelope exceedances.
+	protected void EvaluateDamageAndExceedances(float dt)
+	{
+		if (m_DmgMgr)
+		{
+			float hs = F35EFM_Math.Clamp01(m_DmgMgr.GetHealthScaled());
+			if (hs < m_fPrevHealthScaled - 0.005)
+			{
+				float loss = m_fPrevHealthScaled - hs;
+				m_Damage.m_fWingLHealth = F35EFM_Math.Max(0.05, m_Damage.m_fWingLHealth - loss * 0.85);
+				m_Damage.m_fWingRHealth = F35EFM_Math.Max(0.05, m_Damage.m_fWingRHealth - loss * 0.85);
+				m_Damage.m_fTailLHealth = F35EFM_Math.Max(0.05, m_Damage.m_fTailLHealth - loss * 0.70);
+				m_Damage.m_fTailRHealth = F35EFM_Math.Max(0.05, m_Damage.m_fTailRHealth - loss * 0.70);
+				m_Damage.m_fFinLHealth = F35EFM_Math.Max(0.05, m_Damage.m_fFinLHealth - loss * 0.65);
+				m_Damage.m_fFinRHealth = F35EFM_Math.Max(0.05, m_Damage.m_fFinRHealth - loss * 0.65);
+				m_Damage.m_fEngineHealth = F35EFM_Math.Max(0.0, m_Damage.m_fEngineHealth - loss * 1.15);
+				m_Damage.m_fLiftFanHealth = F35EFM_Math.Max(0.0, m_Damage.m_fLiftFanHealth - loss * 0.90);
+				m_Damage.m_fHydAHealth = F35EFM_Math.Max(0.0, m_Damage.m_fHydAHealth - loss * 0.95);
+				m_Damage.m_fHydBHealth = F35EFM_Math.Max(0.0, m_Damage.m_fHydBHealth - loss * 1.10);
+				m_Damage.m_fFcsHealth = F35EFM_Math.Max(0.10, m_Damage.m_fFcsHealth - loss * 1.05);
+				m_Damage.m_fFuelLeakRateKgS = F35EFM_Math.Min(12.0, m_Damage.m_fFuelLeakRateKgS + loss * 10.0);
+				if (hs < 0.35 || m_Damage.m_fEngineHealth < 0.25)
+					m_bAirframeBurning = true;
+			}
+			m_fPrevHealthScaled = hs;
+		}
+
+		// Sustained G-limit exceedance (+7.0G / -3.0G)
+		if (m_Air.m_fNz > 7.2 || m_Air.m_fNz < -3.2)
+		{
+			m_fOverGTimerS += dt;
+			if (m_fOverGTimerS > 0.8)
+			{
+				float gRate = 0.08 * dt;
+				m_Damage.m_fWingLHealth = F35EFM_Math.Max(0.10, m_Damage.m_fWingLHealth - gRate);
+				m_Damage.m_fWingRHealth = F35EFM_Math.Max(0.10, m_Damage.m_fWingRHealth - gRate);
+				m_Damage.m_fTailLHealth = F35EFM_Math.Max(0.15, m_Damage.m_fTailLHealth - gRate * 0.6);
+				m_Damage.m_fTailRHealth = F35EFM_Math.Max(0.15, m_Damage.m_fTailRHealth - gRate * 0.6);
+			}
+		}
+		else
+		{
+			m_fOverGTimerS = F35EFM_Math.Max(0.0, m_fOverGTimerS - dt * 0.5);
+		}
+
+		// Structural overspeed exceedance (qbar > 68 kPa)
+		if (m_Air.m_fQbarPa > 68000.0)
+		{
+			m_fOverSpeedTimerS += dt;
+			if (m_fOverSpeedTimerS > 1.2)
+			{
+				float qRate = 0.06 * dt;
+				m_Damage.m_fFinLHealth = F35EFM_Math.Max(0.10, m_Damage.m_fFinLHealth - qRate);
+				m_Damage.m_fFinRHealth = F35EFM_Math.Max(0.10, m_Damage.m_fFinRHealth - qRate);
+				m_Damage.m_fHydBHealth = F35EFM_Math.Max(0.0, m_Damage.m_fHydBHealth - qRate * 0.7);
+			}
+		}
+		else
+		{
+			m_fOverSpeedTimerS = F35EFM_Math.Max(0.0, m_fOverSpeedTimerS - dt * 0.5);
+		}
+
+		// Engine EGT overtemp (> 950 C sustained)
+		if (m_Propulsion.m_State.m_fEgtC > 950.0)
+		{
+			m_fOverEgtTimerS += dt;
+			if (m_fOverEgtTimerS > 6.0)
+			{
+				m_Damage.m_fEngineHealth = F35EFM_Math.Max(0.0, m_Damage.m_fEngineHealth - 0.05 * dt);
+				if (m_Damage.m_fEngineHealth < 0.35)
+					m_bAirframeBurning = true;
+			}
+		}
+		else
+		{
+			m_fOverEgtTimerS = F35EFM_Math.Max(0.0, m_fOverEgtTimerS - dt * 0.4);
+		}
+
+		// Hard-landing sink-rate damage (> 5.5 m/s touchdown)
+		if (m_Gear.m_bWeightOnWheels && !m_bPrevWoWDmg)
+		{
+			float sinkMs = -m_Air.m_vVelWorld[1];
+			if (sinkMs > 5.5)
+			{
+				float impact = F35EFM_Math.Clamp((sinkMs - 5.5) * 0.14, 0.05, 0.75);
+				m_Damage.m_fHydAHealth = F35EFM_Math.Max(0.0, m_Damage.m_fHydAHealth - impact * 0.5);
+				m_Damage.m_fHydBHealth = F35EFM_Math.Max(0.0, m_Damage.m_fHydBHealth - impact * 0.5);
+				m_Damage.m_fFuelLeakRateKgS = F35EFM_Math.Min(12.0, m_Damage.m_fFuelLeakRateKgS + impact * 2.5);
+				m_Damage.m_fFcsHealth = F35EFM_Math.Max(0.15, m_Damage.m_fFcsHealth - impact * 0.3);
+			}
+		}
+		m_bPrevWoWDmg = m_Gear.m_bWeightOnWheels;
+	}
+
+	bool IsAirframeBurning()
+	{
+		return m_bAirframeBurning;
 	}
 
 	protected void UpdateTelemetry()
@@ -616,6 +801,32 @@ class F35EFM_ControllerComponent : ScriptComponent
 		return m_Input.m_fThrottle;
 	}
 
+	bool IsWeaponFireCmd()
+	{
+		return m_bWeaponFireCmd;
+	}
+
+	bool ConsumeWeaponCycleEdge()
+	{
+		bool v = m_bWeaponCycleEdge;
+		m_bWeaponCycleEdge = false;
+		return v;
+	}
+
+	bool ConsumeCountermeasureEdge()
+	{
+		bool v = m_bCountermeasureEdge;
+		m_bCountermeasureEdge = false;
+		return v;
+	}
+
+	bool ConsumeStoreJettisonEdge()
+	{
+		bool v = m_bStoreJettisonEdge;
+		m_bStoreJettisonEdge = false;
+		return v;
+	}
+
 	float GetTankFuelKg(int idx)
 	{
 		return m_Mass.GetTankFuelKg(idx);
@@ -667,11 +878,25 @@ class F35EFM_ControllerComponent : ScriptComponent
 		if (!m_CompartmentMgr)
 			return null;
 
-		BaseCompartmentSlot slot = m_CompartmentMgr.FindCompartment(0);
-		if (!slot)
-			return null;
+		m_aCompartments.Clear();
+		m_CompartmentMgr.GetCompartments(m_aCompartments);
 
-		return slot.GetOccupant();
+		IEntity fallbackOccupant = null;
+		int count = m_aCompartments.Count();
+		for (int i = 0; i < count; i++)
+		{
+			BaseCompartmentSlot slot = m_aCompartments[i];
+			if (!slot)
+				continue;
+			IEntity occ = slot.GetOccupant();
+			if (!occ)
+				continue;
+			if (slot.GetType() == ECompartmentType.PILOT || PilotCompartmentSlot.Cast(slot))
+				return occ;
+			if (!fallbackOccupant)
+				fallbackOccupant = occ;
+		}
+		return fallbackOccupant;
 	}
 
 	bool IsLocalPlayerPilot()
@@ -680,7 +905,28 @@ class F35EFM_ControllerComponent : ScriptComponent
 		if (!pilot)
 			return false;
 		IEntity localEnt = SCR_PlayerController.GetLocalControlledEntity();
+		if (!localEnt)
+		{
+			PlayerController pc = GetGame().GetPlayerController();
+			if (pc)
+				localEnt = pc.GetControlledEntity();
+		}
 		return localEnt != null && localEnt == pilot;
+	}
+
+	void SetHydBIsolated(bool isolated)
+	{
+		m_bHydBIsolated = isolated;
+	}
+
+	bool IsHydBIsolated()
+	{
+		return m_bHydBIsolated;
+	}
+
+	int GetStovlIfpcMode()
+	{
+		return m_iStovlIfpcMode;
 	}
 
 	void SetWindWorld(vector windMs)

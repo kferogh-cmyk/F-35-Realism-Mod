@@ -46,7 +46,7 @@ class F35EFM_Propulsion
 {
 	static const float SL_THRUST_MIL_N = 120100.0;     // F135-PW-600 dry MIL (N)
 	static const float SL_THRUST_AB_N = 182377.0;      // F135-PW-600 MAX AB (N)
-	static const float SL_STOVL_TOTAL_N = 181000.0;    // ~181 kN total STOVL hover thrust
+	static const float SL_STOVL_TOTAL_N = 185000.0;    // ~185 kN total STOVL hover thrust (published F-35B class)
 	static const float SL_LIFT_FAN_MAX_N = 98000.0;    // Lift Fan peak margin for pitch-split modulation
 	static const float SL_ROLL_POST_MAX_N = 17300.0;   // Wing roll post bleed thrust (max per side)
 	static const float MIL_DETENT = 0.82;              // Throttle fraction for MIL detent
@@ -218,9 +218,10 @@ class F35EFM_Propulsion
 				st.m_bCompressorSurge = false;
 		}
 
-		// Altitude & Mach lapse model for F135-PW-600
-		float milLapse = F35EFM_Math.SafePow(sigma, 0.72) * (1.0 - 0.14 * F35EFM_Math.Clamp(mach, 0.0, 0.9) + 0.18 * F35EFM_Math.Clamp(mach - 0.6, 0.0, 1.0));
-		float abLapse = F35EFM_Math.SafePow(sigma, 0.68) * (1.0 + 0.34 * F35EFM_Math.Clamp(mach, 0.0, 1.7));
+		// Altitude & Mach lapse model for F135-PW-600 (DSI recovery roll-off past M1.35 caps top speed near M1.6)
+		float milLapse = F35EFM_Math.SafePow(sigma, 0.72) * (1.0 - 0.14 * F35EFM_Math.Clamp(mach, 0.0, 0.9) + 0.14 * F35EFM_Math.Clamp(mach - 0.6, 0.0, 0.8));
+		float dsiLoss = F35EFM_Math.Max(mach - 1.35, 0.0) * 0.24;
+		float abLapse = F35EFM_Math.SafePow(sigma, 0.68) * F35EFM_Math.Max(1.0 + 0.16 * F35EFM_Math.Clamp(mach, 0.0, 1.55) - dsiLoss, 0.45);
 
 		float thrustScaleN1 = F35EFM_Math.SafePow(F35EFM_Math.Clamp(st.m_fN1Pct / 100.0, 0.0, 1.05), 3.15);
 		float availMil = SL_THRUST_MIL_N * milLapse * dmg.m_fEngineHealth;
@@ -269,22 +270,27 @@ class F35EFM_Propulsion
 		float xflow = F35EFM_Math.SmoothStep(15.0, 55.0, casKtProp) * (1.0 - F35EFM_Math.SmoothStep(105.0, 165.0, casKtProp));
 		float jetSuckdownN = 0.0;
 		float suckdownScale = 1.0;
+		float hgiEgtRise = 0.0;
 		if (liftFanActive > 0.05 && air.m_fAltitudeAGL < 8.5)
 		{
 			float hFactor = 1.0 - F35EFM_Math.Clamp01(air.m_fAltitudeAGL / 8.5);
-			// Hot gas ingestion lowers thrust slightly near the deck; mild fountain lift cushions very low AGL
+			// Hot gas ingestion lowers thrust and raises EGT near the deck; mild fountain lift cushions very low AGL
 			suckdownScale = 1.0 - 0.065 * hFactor * hFactor + 0.03 * F35EFM_Math.SmoothStep(4.0, 1.0, air.m_fAltitudeAGL);
+			hgiEgtRise = 120.0 * hFactor * hFactor;
 		}
+		if (hgiEgtRise > 0.0)
+			st.m_fEgtC = F35EFM_Math.Max(st.m_fEgtC, 650.0 + hgiEgtRise);
 
-		// In STOVL mode, power splits between 3BSM core nozzle (~44.0%), shaft-driven Lift Fan (~49.5%),
-		// and wing roll-post bleed ducts (~6.5% total), moment-balanced about CG (0.495*3.35 ~= 0.440*3.75).
+		// In STOVL mode, power splits between 3BSM core nozzle (~46%), shaft-driven Lift Fan (~46%),
+		// and wing roll-post bleed ducts (~8% total), moment-balanced about CG.
 		float fanBudget = 0.0;
 		float fFanY = 0.0;
 		float fFanZ = 0.0;
 		float mainThrust = coreThrust;
 		float rollL = 0.0;
 		float rollR = 0.0;
-		float ramDrag = 0.0;
+		// Forward-speed inlet ram/spillage drag (prevents unrealistic supersonic excess past M1.6)
+		float ramDrag = air.m_fQbarPa * 0.88 * (0.18 + 0.45 * F35EFM_Math.Max(air.m_fMach - 1.0, 0.0));
 
 		if (liftFanActive > 0.01 && st.m_bRunning)
 		{
@@ -293,8 +299,8 @@ class F35EFM_Propulsion
 			float shaftPower = stovlAvail * F35EFM_Math.Clamp01(thrustScaleN1);
 			// Power conservation: shaft power unloaded from the Lift Fan returns to the 3BSM core as the nozzle rotates aft
 			float vertShare = F35EFM_Math.Clamp01(sinNoz * liftFanActive);
-			float nozNom = F35EFM_Math.Lerp(coreThrust, shaftPower * 0.440, vertShare);
-			float postBase = shaftPower * 0.0325 * vertShare;
+			float nozNom = F35EFM_Math.Lerp(coreThrust, shaftPower * 0.460, vertShare);
+			float postBase = shaftPower * 0.040 * vertShare;
 
 			// Active FBW pitch-moment thrust split (+stovlPitchCmd = nose UP -> more Lift Fan, less 3BSM)
 			float pitchAuth = F35EFM_Math.Clamp01(liftFanActive * F35EFM_Math.SmoothStep(0.02, 0.25, sinNoz));

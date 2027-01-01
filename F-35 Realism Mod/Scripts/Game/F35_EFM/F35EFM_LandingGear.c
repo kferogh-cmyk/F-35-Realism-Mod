@@ -24,6 +24,9 @@ class F35EFM_GearStrut
 	float m_fCompRateMs;
 	float m_fNormalLoadN;
 	bool m_bInContact;
+	float m_fWheelOmegaRadS;
+	float m_fSlipRatio;
+	float m_fBrakeTempC;
 
 	// Cached ground plane queried ONCE per 60 Hz frame outside sub-steps
 	bool m_bHasGroundHit;
@@ -49,6 +52,9 @@ class F35EFM_GearStrut
 		m_fCompRateMs = 0.0;
 		m_fNormalLoadN = 0.0;
 		m_bInContact = false;
+		m_fWheelOmegaRadS = 0.0;
+		m_fSlipRatio = 0.0;
+		m_fBrakeTempC = 25.0;
 		m_bHasGroundHit = false;
 		m_vGroundHitPos = vector.Zero;
 		m_vGroundHitNormal = Vector(0.0, 1.0, 0.0);
@@ -106,10 +112,10 @@ class F35EFM_LandingGear
 		m_TraceParam.LayerMask = EPhysicsLayerDefs.Projectile;
 
 		// Enfusion body frame (+X Right, +Y Up, +Z Forward)
-		// Nose & Main gear tuned for ~55-60% static stroke and 4.5 m/s sink rate (<= 2 bounces)
-		m_aStruts[STRUT_NOSE].Init(STRUT_NOSE, Vector(0.0, -0.75, 4.40), 1.00, 0.52, 0.0110, 1.15e6, 0.0072, 32000.0, 68000.0, 75000.0, true);
-		m_aStruts[STRUT_LEFT].Init(STRUT_LEFT, Vector(-2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 1.50e6, 0.0155, 62000.0, 145000.0, 145000.0, false);
-		m_aStruts[STRUT_RIGHT].Init(STRUT_RIGHT, Vector(2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 1.50e6, 0.0155, 62000.0, 145000.0, 145000.0, false);
+		// Nose & Main gear tuned for ~55-60% static stroke at 18,000-19,500 kg and 4.5 m/s sink rate (<= 2 bounces)
+		m_aStruts[STRUT_NOSE].Init(STRUT_NOSE, Vector(0.0, -0.75, 4.40), 1.00, 0.52, 0.0110, 1.65e6, 0.0085, 32000.0, 68000.0, 75000.0, true);
+		m_aStruts[STRUT_LEFT].Init(STRUT_LEFT, Vector(-2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 2.05e6, 0.0175, 62000.0, 145000.0, 145000.0, false);
+		m_aStruts[STRUT_RIGHT].Init(STRUT_RIGHT, Vector(2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 2.05e6, 0.0175, 62000.0, 145000.0, 145000.0, false);
 
 		m_fGearAnim01 = 1.0;
 		m_fNoseSteerRad = 0.0;
@@ -287,13 +293,38 @@ class F35EFM_LandingGear
 			float fLat = -s.m_fCornerStiff * Math.Atan2(vLat, F35EFM_Math.Max(F35EFM_Math.Abs(vLong), 2.5));
 			fLat = F35EFM_Math.Clamp(fLat, -maxTireF, maxTireF);
 
-			// Anti-skid slip-ratio longitudinal braking & rolling resistance
+			// Wheel angular velocity, longitudinal slip ratio, anti-skid modulation & brake heat/fade
+			float wheelR = 0.36;
+			if (s.m_bSteerable)
+				wheelR = 0.28;
+			float vRef = F35EFM_Math.Max(F35EFM_Math.Abs(vLong), 0.5);
+			float slip = (s.m_fWheelOmegaRadS * wheelR - vLong) / vRef;
+			slip = F35EFM_Math.Clamp(slip, -1.0, 1.0);
+			s.m_fSlipRatio = slip;
+
 			float rollResist = -0.022 * fn * F35EFM_Math.Clamp(vLong / 1.5, -1.0, 1.0);
 			float brakeMu = 0.0;
+			float fade = F35EFM_Math.Lerp(1.0, 0.38, F35EFM_Math.SmoothStep(650.0, 1050.0, s.m_fBrakeTempC));
 			if (!s.m_bSteerable)
-				brakeMu = F35EFM_Math.Clamp01(brakeInput) * 0.72;
+			{
+				float reqBrake = F35EFM_Math.Clamp01(brakeInput);
+				// Anti-skid modulates brake pressure to keep |slip| near optimal 0.18
+				float antiSkid = 1.0;
+				if (F35EFM_Math.Abs(slip) > 0.22 && F35EFM_Math.Abs(vLong) > 4.0)
+					antiSkid = F35EFM_Math.Clamp(1.0 - (F35EFM_Math.Abs(slip) - 0.22) * 2.5, 0.25, 1.0);
+				brakeMu = reqBrake * 0.72 * fade * antiSkid;
+				float brakeWorkW = brakeMu * fn * F35EFM_Math.Abs(vLong);
+				float coolW = (s.m_fBrakeTempC - 25.0) * (18.0 + 4.5 * F35EFM_Math.Abs(vLong));
+				s.m_fBrakeTempC = F35EFM_Math.Clamp(s.m_fBrakeTempC + (brakeWorkW * 0.00018 - coolW * 0.00045) * dtSub, 25.0, 1150.0);
+			}
 			float fBrake = -brakeMu * fn * F35EFM_Math.Clamp(vLong / 2.0, -1.0, 1.0);
 			float fLong = F35EFM_Math.Clamp(rollResist + fBrake, -maxTireF, maxTireF);
+
+			// Spin wheel toward rolling speed minus braking torque
+			float omegaTgt = vLong / wheelR;
+			if (!s.m_bSteerable && brakeInput > 0.05)
+				omegaTgt *= F35EFM_Math.Clamp(1.0 - brakeMu * 0.35, 0.25, 1.0);
+			s.m_fWheelOmegaRadS = F35EFM_Math.Lerp(s.m_fWheelOmegaRadS, omegaTgt, F35EFM_Math.Clamp01(dtSub * 14.0));
 
 			float fGroundX = fLat * cosS + fLong * sinS;
 			float fGroundZ = -fLat * sinS + fLong * cosS;

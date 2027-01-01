@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{5690CA9870234D37}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_LedAmber.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

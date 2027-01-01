@@ -94,16 +94,50 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		// Pack into 7 arguments to stay within Enforce Script's 8-parameter Rpc() limit
 		vector qXyz = Vector(q[0], q[1], q[2]);
 		vector surfA = Vector(t.m_fNozzleDeg, t.m_fGearAnim01, t.m_fTaileronLDeg);
-		Rpc(
-			RpcDo_ReceiveSnapshot,
-			mat[3],
-			vel,
-			angVel,
-			qXyz,
-			q[3],
-			surfA,
-			t.m_fTaileronRDeg
-		);
+
+		if (m_RplComp && m_RplComp.IsMaster())
+		{
+			Rpc(RpcDo_ReceiveSnapshot, mat[3], vel, angVel, qXyz, q[3], surfA, t.m_fTaileronRDeg);
+		}
+		else
+		{
+			// Client-pilot owner routes state to server first (never client-originated Broadcast!)
+			Rpc(RpcAsk_SendSnapshot, mat[3], vel, angVel, qXyz, q[3], surfA, t.m_fTaileronRDeg);
+		}
+	}
+
+	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
+	protected void RpcAsk_SendSnapshot(
+		vector pos,
+		vector vel,
+		vector angVel,
+		vector qXyz,
+		float qw,
+		vector surfA,
+		float tailRDeg
+	)
+	{
+		// Server validates finite kinematics before relaying to proxies
+		if (!F35EFM_Math.IsFiniteVec(pos) || !F35EFM_Math.IsFiniteVec(vel) || !F35EFM_Math.IsFiniteVec(angVel))
+			return;
+		if (!F35EFM_Math.IsFiniteVec(qXyz) || !F35EFM_Math.IsFinite(qw))
+			return;
+
+		m_vNetPos = pos;
+		m_vNetVel = vel;
+		m_vNetAngVel = angVel;
+		m_fNetQuat[0] = qXyz[0];
+		m_fNetQuat[1] = qXyz[1];
+		m_fNetQuat[2] = qXyz[2];
+		m_fNetQuat[3] = qw;
+		m_fNetNozzleDeg = surfA[0];
+		m_fNetGearAnim = surfA[1];
+		m_fNetTailL = surfA[2];
+		m_fNetTailR = tailRDeg;
+		m_fSnapshotAgeS = 0.0;
+		m_bHasSnapshot = true;
+
+		Rpc(RpcDo_ReceiveSnapshot, pos, vel, angVel, qXyz, qw, surfA, tailRDeg);
 	}
 
 	[RplRpc(RplChannel.Unreliable, RplRcver.Broadcast)]
@@ -140,12 +174,15 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		m_fSnapshotAgeS = F35EFM_Math.Min(m_fSnapshotAgeS + dt, 0.5);
 		vector targetPos = m_vNetPos + m_vNetVel * m_fSnapshotAgeS;
 
-		vector curMat[4];
-		owner.GetWorldTransform(curMat);
+		// Angular-velocity dead-reckoning using m_vNetAngVel
 		vector targetMat[4];
 		Math3D.QuatToMatrix(m_fNetQuat, targetMat);
+		F35EFM_Math.IntegrateBasisMatrix(targetMat, m_vNetAngVel, m_fSnapshotAgeS);
 
-		float blend = F35EFM_Math.Clamp01(dt * 10.0);
+		vector curMat[4];
+		owner.GetWorldTransform(curMat);
+
+		float blend = F35EFM_Math.Clamp01(dt * 12.0);
 		vector newPos = Vector(
 			F35EFM_Math.Lerp(curMat[3][0], targetPos[0], blend),
 			F35EFM_Math.Lerp(curMat[3][1], targetPos[1], blend),
@@ -153,6 +190,7 @@ class F35EFM_ReplicationComponent : ScriptComponent
 		);
 		targetMat[3] = newPos;
 		owner.SetWorldTransform(targetMat);
+		owner.Update();
 
 		if (m_Controller)
 		{

@@ -1,5 +1,5 @@
 MatPBRBasic {
- BCRMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Cockpit_Composite_BCR.edds"
- NMOMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Cockpit_Composite_NMO.edds"
  SurfaceProperties "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+ BCRMap "{DEFF7256CEAB01F6}Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Cockpit_Composite_BCR.edds"
+ NMOMap "{E627C9C417DC5368}Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_Cockpit_Composite_NMO.edds"
 }

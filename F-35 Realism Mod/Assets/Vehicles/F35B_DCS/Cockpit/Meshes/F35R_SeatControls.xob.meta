@@ -1,0 +1,90 @@
+MetaFileClass {
+ Name "{21507293364951A7}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/F35R_SeatControls.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{6B3F5D0E83736353}" {
+     SourceMaterial "F35R_EjectHandle"
+     AssignedMaterial "{713275BB6DF0B560}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/F35R_EjectHandle.emat"
+    }
+    MaterialAssignClass "{6B3F5D0E8373638B}" {
+     SourceMaterial "F35R_Cockpit_Composite"
+     AssignedMaterial "{56521E917F21F1D2}.emat"
+    }
+    MaterialAssignClass "{6B3F5D0E83736383}" {
+     SourceMaterial "Preview_SwitchChrome"
+     AssignedMaterial "{758C5F6A210C4E41}.emat"
+    }
+    MaterialAssignClass "{6B3F5D0E83736399}" {
+     SourceMaterial "Preview_Lever_FUEL_DUMP"
+     AssignedMaterial "{A42F9741B725C9BF}.emat"
+    }
+   }
+   MeshParams {
+    MeshParam F35R_Eject_Handle {
+    }
+    MeshParam F35R_Stick_Base {
+    }
+    MeshParam F35R_Stick_Grip {
+    }
+    MeshParam F35R_Stick_Hat {
+    }
+    MeshParam F35R_Stick_Shaft {
+    }
+    MeshParam F35R_Stick_Trigger {
+    }
+    MeshParam F35R_Throttle_Arm {
+    }
+    MeshParam F35R_Throttle_Base {
+    }
+    MeshParam F35R_Throttle_Grip {
+    }
+    MeshParam F35R_Throttle_Paddle {
+    }
+    MeshParam F35R_US16E_Back {
+    }
+    MeshParam F35R_US16E_BolsterL {
+    }
+    MeshParam F35R_US16E_BolsterR {
+    }
+    MeshParam F35R_US16E_Headbox {
+    }
+    MeshParam F35R_US16E_Pan {
+    }
+    MeshParam F35R_US16E_StrapL {
+    }
+    MeshParam F35R_US16E_StrapR {
+    }
+    MeshParam F35R_US16E_WingL {
+    }
+    MeshParam F35R_US16E_WingR {
+    }
+   }
+   Common TXOCommonClass "{6B3F5D0E834BAECD}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "5.2.3 LTS"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{6B3F5D0E834BAF75}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{6B3F5D0E834BAFB2}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{6B3F5D0E834BAFEC}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{6B3F5D0E834BAC09}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{6B3F5D0E834BAC22}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

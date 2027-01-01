@@ -280,6 +280,23 @@ def main() -> int:
     if q_idx < 0 or loop_idx < 0 or q_idx > loop_idx:
         errors.append("F35EFM_ControllerComponent.c::EOnSimulate: QueryGroundContacts must run before SUBSTEPS loop")
 
+    # 9. M7 Remediation checks: input polarity + joystick0, server-relay RPC, .emat GUID hygiene
+    inp_conf = ROOT / "F-35 Realism Mod" / "Configs" / "System" / "chimeraInputCommon.conf"
+    if inp_conf.is_file():
+        itxt = inp_conf.read_text(encoding="utf-8")
+        if "NegativeValue 1" not in itxt:
+            errors.append("chimeraInputCommon.conf: Missing NegativeValue 1 on opposing flight keys")
+        if "joystick0:" not in itxt:
+            errors.append("chimeraInputCommon.conf: Missing joystick0 analog axis bindings")
+
+    rep_txt = file_texts.get("F35EFM_ReplicationComponent.c", "")
+    if "RplRcver.Server" not in rep_txt or "RpcAsk_SendSnapshot" not in rep_txt:
+        errors.append("F35EFM_ReplicationComponent.c: Missing client->server RpcAsk_SendSnapshot relay")
+
+    standby_emat = ROOT / "F-35 Realism Mod" / "Assets" / "Vehicles" / "F35B_DCS" / "Cockpit" / "Materials" / "F35R_StandbyDisplay.emat"
+    if standby_emat.is_file() and "CE9253778DD8FBDE" in standby_emat.read_text(encoding="utf-8"):
+        errors.append("F35R_StandbyDisplay.emat: Stale conflicting GUID CE9253778DD8FBDE still present")
+
     print(f"Audited {len(files)} Enforce Script files in {EFM_DIR.relative_to(ROOT)}")
     if errors:
         print(f"FAIL: {len(errors)} issue(s) found:")

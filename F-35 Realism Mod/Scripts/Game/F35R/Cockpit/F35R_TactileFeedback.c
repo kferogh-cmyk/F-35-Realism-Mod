@@ -78,5 +78,18 @@ class F35R_TactileFeedback
 			float amp = buffetK * 0.08;
 			SCR_CameraShakeManagerComponent.AddCameraShake(amp, amp * 0.7, amp * 0.25, 0.08, 0.11);
 		}
+
+		// Head/camera G-slump inertia & G-suit / G-strain audio cues under sustained load
+		if (tel.m_fNz > 4.2)
+		{
+			float gExcess = Math.Clamp((tel.m_fNz - 4.2) / 3.5, 0.0, 1.0);
+			SCR_CameraShakeManagerComponent.AddCameraShake(gExcess * 0.035, gExcess * 0.025, 0.01, 0.06, 0.10);
+			if (m_Sound)
+			{
+				m_Sound.SoundEvent("SOUND_COC_F35_GSUIT");
+				if (tel.m_fNz > 5.8)
+					m_Sound.SoundEvent("SOUND_COC_F35_GSTRAIN");
+			}
+		}
 	}
 }

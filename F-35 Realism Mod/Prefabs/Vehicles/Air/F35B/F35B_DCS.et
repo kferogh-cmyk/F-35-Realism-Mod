@@ -11,7 +11,7 @@ Vehicle : "{6B3B3C9200F35EF1}Prefabs/Vehicles/Air/F35B/F35B_EFM.et" {
    m_bStartEngineRunning 1
    m_bSpawnGearDown 1
    m_bSpawnParkingBrake 0
-   m_fInitialFuelKg 4200
+   m_fInitialFuelKg 2600
    m_fTurbulenceIntensity 0
   }
   F35R_ElectricalBusComponent "{6B3B3C924F39C001}" {

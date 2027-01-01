@@ -332,8 +332,15 @@ class F35R_TouchscreenPCD
 
 	void SetBrightnessMode(int mode)
 	{
-		if (m_Sys)
-			m_Sys.AdjustPcdBrightness(0.0);
+		if (!m_Sys)
+			return;
+		float target = 1.0;
+		if (mode == 0)
+			target = 0.30; // NVG
+		else if (mode == 1)
+			target = 0.62; // NGT
+		float delta = target - m_Sys.GetPcdBrightness();
+		m_Sys.AdjustPcdBrightness(delta);
 	}
 
 	string GetBrightnessName()
@@ -874,7 +881,25 @@ class F35R_TouchscreenPCD
 		string rdrStr = "RDR STBY";
 		int rdrCol = C_DIM;
 		if (m_Sys.HasSysFlag(F35R_SystemsManagerComponent.SYS_RADAR_OPR)) { rdrStr = "RDR OPR"; rdrCol = C_GREEN; }
-		DrawText(x, y + 350.0, "TCN " + m_Sys.GetTacanChannel().ToString() + "X  " + rdrStr, rdrCol, 14.0);
+		string rwrStr = "RWR CLR";
+		F35R_SensorSuiteComponent sens = F35R_SensorSuiteComponent.Cast(m_Owner.FindComponent(F35R_SensorSuiteComponent));
+		if (sens)
+		{
+			if (sens.GetMaxRwrLevel() >= 2)
+				rwrStr = "RWR LOCK";
+			else if (sens.GetMaxRwrLevel() == 1)
+				rwrStr = "RWR TRK";
+		}
+		DrawText(x, y + 328.0, "TCN " + m_Sys.GetTacanChannel().ToString() + "X  " + rdrStr + "  " + rwrStr, rdrCol, 14.0);
+
+		F35R_EotsLaserComponent eots = F35R_EotsLaserComponent.Cast(m_Owner.FindComponent(F35R_EotsLaserComponent));
+		if (eots)
+		{
+			string laseTag = "EOTS " + eots.GetThermalPaletteName() + " " + eots.GetZoomLabel() + " " + eots.GetTrackModeName();
+			if (eots.IsSelfLasing())
+				laseTag = laseTag + " LSR";
+			DrawText(x, y + 350.0, laseTag, C_LABEL, 13.0);
+		}
 
 		float bw = (w - 16.0) / 3.0;
 		AddButton(x, y + 380.0, bw, 38.0, "RNG -", C_WHITE, CMD_RNG_DEC, 0);

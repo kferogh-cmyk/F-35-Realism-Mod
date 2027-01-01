@@ -24,6 +24,8 @@ modded class COC_F35_FlightComponent
 	protected F35R_SensorSuiteComponent m_F35RSensors;
 	protected F35R_SystemsManagerComponent m_F35RSys;
 	protected F35R_ElectricalBusComponent m_F35RBus;
+	protected F35EFM_ControllerComponent m_F35REfm;
+	protected bool m_bF35RPrevFire;
 
 	//------------------------------------------------------------------------------------------------
 	protected bool CheckF35REfm(IEntity owner)
@@ -31,7 +33,8 @@ modded class COC_F35_FlightComponent
 		if (!m_bF35REfmChecked && owner)
 		{
 			m_bF35REfmChecked = true;
-			m_bF35REfmActive = owner.FindComponent(F35EFM_ControllerComponent) != null;
+			m_F35REfm = F35EFM_ControllerComponent.Cast(owner.FindComponent(F35EFM_ControllerComponent));
+			m_bF35REfmActive = m_F35REfm != null;
 			m_F35RSensors = F35R_SensorSuiteComponent.Cast(owner.FindComponent(F35R_SensorSuiteComponent));
 			m_F35RSys = F35R_SystemsManagerComponent.Cast(owner.FindComponent(F35R_SystemsManagerComponent));
 			m_F35RBus = F35R_ElectricalBusComponent.Cast(owner.FindComponent(F35R_ElectricalBusComponent));
@@ -72,9 +75,39 @@ modded class COC_F35_FlightComponent
 			m_bShowHMD = false;
 			if (!m_Signals)
 				m_Signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
+			if (!m_Weapons)
+				m_Weapons = COC_F35_WeaponsComponent.Cast(owner.FindComponent(COC_F35_WeaponsComponent));
+			if (!s_aJets)
+				s_aJets = {};
+			if (!s_aJets.Contains(this))
+				s_aJets.Insert(this);
+			if (!System.IsConsoleApp())
+			{
+				if (!m_Audio)
+					m_Audio = new COC_F35_Audio(this, m_Weapons);
+				if (!m_Details)
+					m_Details = new COC_F35_Details(owner, m_VapourTipPrefab, m_VapourLexPrefab, m_VapourConePrefab, m_VapourConeParticle, m_VapourTipParticle, m_VapourLexParticle, m_NavRedPrefab, m_NavGreenPrefab, m_NavWhitePrefab, m_DownwashParticle, m_DownwashWaterParticle, m_VapourWingParticle);
+			}
 			return;
 		}
 		super.EOnInit(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void OnDelete(IEntity owner)
+	{
+		if (m_bF35REfmActive)
+		{
+			if (s_aJets)
+				s_aJets.RemoveItem(this);
+			if (m_Audio)
+			{
+				m_Audio.StopAll();
+				m_Audio = null;
+			}
+			m_Details = null;
+		}
+		super.OnDelete(owner);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -100,6 +133,53 @@ modded class COC_F35_FlightComponent
 			{
 				m_Cockpit.Destroy();
 				m_Cockpit = null;
+			}
+
+			// Bridge live weapons/countermeasures, continuous jet audio, and 23 particle VFX from F35_EFM
+			if (m_F35REfm)
+			{
+				float dt = Math.Clamp(timeSlice, 0.0, 0.1);
+				F35EFM_TelemetryState tel = m_F35REfm.GetTelemetry();
+				if (tel)
+				{
+					m_fG = tel.m_fNz;
+					m_fAGL = tel.m_fAltitudeAGLM;
+					if (m_F35RSys)
+						m_fIpp = m_F35RSys.GetIppSpool01();
+
+					// Local pilot weapon / countermeasure dispatch respecting Master Arm & bay interlocks
+					if (!System.IsConsoleApp() && m_Weapons && m_F35REfm.IsLocalPlayerPilot())
+					{
+						if (m_F35REfm.ConsumeWeaponCycleEdge())
+							m_Weapons.NextWeapon();
+						if (m_F35REfm.ConsumeCountermeasureEdge())
+							m_Weapons.RequestFlares();
+
+						bool fireNow = m_F35REfm.IsWeaponFireCmd() && HasFlag(F_MASTERARM);
+						if (fireNow || m_bF35RPrevFire)
+						{
+							InputManager im = GetGame().GetInputManager();
+							if (im)
+								m_Weapons.LocalInput(im, dt);
+						}
+						m_bF35RPrevFire = fireNow;
+					}
+
+					// Continuous F135 spool/AB/lift-fan/wind/canopy-muffling audio
+					if (!System.IsConsoleApp())
+					{
+						if (m_Audio)
+							m_Audio.Update(dt, m_F35REfm.IsLocalPlayerPilot());
+
+						// 23 particle VFX: AB/mil glow, LEX/tip/wing vapors, sonic boom, STOVL downwash, lights
+						if (m_Details)
+						{
+							bool lights = HasFlag(F_LIGHTS);
+							bool strobes = lights && !HasFlag(F_NOSTROBE);
+							m_Details.Update(dt, tel.m_fNz, tel.m_bEngineRunning, false, tel.m_fStovlBlend01, m_fRpm, tel.m_fAltitudeAGLM, m_fGearAnim, lights, strobes, tel.m_bWeightOnWheels);
+						}
+					}
+				}
 			}
 			return;
 		}
@@ -148,8 +228,8 @@ modded class COC_F35_FlightComponent
 
 		m_iState = s;
 		m_bWeightOnWheels = tel.m_bWeightOnWheels;
-		m_fRpm = tel.m_fN2Pct * 0.01;
-		m_fStovlBlend = Math.Clamp(tel.m_fNozzleDeg / 95.0, 0.0, 1.0);
+		m_fRpm = tel.m_fN2Pct * 0.01 + tel.m_fAbBlend01 * 0.5;
+		m_fStovlBlend = Math.Clamp(tel.m_fStovlBlend01, 0.0, 1.0);
 		m_fGearAnim = Math.Clamp(1.0 - tel.m_fGearAnim01, 0.0, 1.0);
 
 		float bayTarget = 0.0;
@@ -187,8 +267,8 @@ modded class COC_F35_FlightComponent
 		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_CANOPY, m_fF35RCanopyAnim);
 		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_GEAR_LEG, Math.Clamp(g / 0.85, 0.0, 1.0));
 		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_GEAR_DOOR, Math.Clamp((g - 0.82) / 0.18, 0.0, 1.0));
-		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_STOVL_DOOR, Math.Clamp(stovl / 0.45, 0.0, 1.0));
-		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_STOVL_NOZZLE, Math.Clamp((stovl - 0.30) / 0.70, 0.0, 1.0));
+		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_STOVL_DOOR, Math.Clamp(tel.m_fLiftFanDoor01, 0.0, 1.0));
+		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_STOVL_NOZZLE, Math.Clamp(tel.m_fNozzleDeg / 95.0, 0.0, 1.0));
 		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_STOVL_VANE, Math.Clamp((stovl - 0.35) / 0.55, 0.0, 1.0));
 		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_STOVL_SURF, Math.Clamp((stovl - 0.20) / 0.80, 0.0, 1.0));
 		m_PartAnim.SetChannel(COC_F35_PartAnimator.CH_BAYS, m_fF35RBaysAnim);

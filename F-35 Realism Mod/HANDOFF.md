@@ -502,3 +502,39 @@ Built **13 Enforce Script files** with the `F35EFM_` prefix across 5 layers:
 ### Artifacts Written Earlier in This Conversation
 - `~/.gemini/antigravity/brain/075546eb-108f-4357-a86b-c004f0a5f9a9/implementation_plan.md` — Initial clean-room architecture & 13-file plan.
 - `~/.gemini/antigravity/brain/075546eb-108f-4357-a86b-c004f0a5f9a9/walkthrough.md` — Initial file inventory, verification numbers, fixes made, and Workbench flight-test checklist.
+
+---
+
+## 10. Autonomous Remediation (M1–M8) & Workbench Asset Import — 2026-12-31
+
+### A. Completed `HEATBLUR_GAP_AUDIT.md` Remediation (M1–M8 All `[x]`)
+- **Checkpoint:** `6a37d0b Pre-audit-fix checkpoint` (backup branch `pre-audit-fix-backup`). Full details in `../FIX_TRACKER.md` and `../FIX_SUMMARY.md`.
+- **M1 (Inputs/HOTAS):** Fixed `NegativeValue 1` on `KC_W`/`KC_A`/`KC_Q`, switched keyboard throttle to incremental `KC_LSHIFT`/`KC_LCONTROL`, added `joystick0` analog axes with `InputFilterDeadzone`, added weapon fire/cycle/countermeasure/jettison bindings (`chimeraInputCommon.conf`, `keyBindingMenu.conf`), added `System.IsConsoleApp()` guard in `PollPilotInput()`, and wired all 5 previously dead actions (`F35_ToggleDebugTelemetry`, `F35R_CycleDropTanks`, `F35R_JettisonDropTanks`, `F35R_CycleEotsPalette`, `F35R_ToggleSelfLase`).
+- **M2 (Weapons/Audio/VFX/RCS):** Verified Driftusy `data.pak` read-only in memory. Registered EFM jets in `COC_F35_FlightComponent.s_aJets` (restoring dynamic RCS), bridged `COC_F35_WeaponsComponent`, `COC_F35_Audio`, `COC_F35_Details` (23 `.ptc` VFX, instantiated in `EOnInit` for zero per-frame allocs), real `efm_liftfan_door` animation, and `m_fVolume01` modulation via `FWS_Volume` + `efm_audio_vol` signal.
+- **M3 (MP & Server Safety):** Replaced client-originated `RplRcver.Broadcast` in `F35EFM_ReplicationComponent.c` with `RpcAsk_SendSnapshot` server relay, added angular-velocity dead-reckoning (`IntegrateBasisMatrix`) + `owner.Update()` on proxies, and added reliable `RplRcver.Server` RPCs on `F35R_ElectricalBusComponent.c` (`RpcAsk_SetBatteryOn`) and `F35R_SystemsManagerComponent.c` (`RpcAsk_SwitchCmd`).
+- **M4 (Flight/STOVL/Gear):** Lowered default spawn fuel to hover-capable `2600 kg` (`F35B_EFM.et`, `F35B_DCS.et`, `F35EFM_ControllerComponent.c`). Updated `F35EFM_Propulsion.c` (`SL_STOVL_TOTAL_N = 185000.0`, 46/46/8 split, M1.6 DSI recovery lapse, forward inlet ram/spillage drag, HGI EGT rise), `F35EFM_Actuators.c` (3BSM `38°/s`, `SetHydBIsolated()` keeping `Step` at 16 params), `F35EFM_LandingGear.c` (oleo `P0/V0` tuned for ~55–60% static sag, wheel omega, slip ratio, anti-skid modulation, brake heat/fade), 4-mode STOVL IFPC state machine, and wired `SYS_HYD_B_ISOL` + `F35R_DropTankComponent` mass/CD0/jettison `SetStoreAttached`.
+- **M5 (Damage & 2-Step Ejection):** Added `EvaluateDamageAndExceedances()` in `F35EFM_ControllerComponent.c` mutating all 12 `F35EFM_DamageState` fields from `SCR_DamageManagerComponent` health loss plus G (`+7.2/-3.2G`), overspeed (`qbar > 68 kPa`), EGT overtemp (`> 950°C`), and hard-landing sink (`> 5.5 m/s`), plus `IsAirframeBurning()`. Upgraded `ID_HANDLE_EJECT` to a 2-step sequence with `RpcAsk_ExecuteEjection()` and added G-slump + `SOUND_COC_F35_GSUIT`/`GSTRAIN` triggers in `F35R_TactileFeedback.c`.
+- **M6 (Avionics & `.emat` Fix):** Fixed `F35R_StandbyDisplay.emat` GUID clash (`CE9253778DD8FBDE` → `{3DC7C8A918E3F4A5}` `glass.gamemat`), fixed `SetBrightnessMode(int)` no-op, wired live RWR (`GetMaxRwrLevel()`) and EOTS status onto `TSD`, upgraded `F35R_ElectricalBusComponent.c` (amp loads, 38 Ah battery, gen load %, multi-stage FLCS/avionics BIT, dual-half PCD/SFD fallback), and tied `GetObogsPct()` to N2 bleed air.
+- **M7–M8 (Verification — All Exit Code 0):** Deleted stale `Tools/F35_EFM_Verify/verify_physics.py`, synced `verify_envelope.py` 1:1, and expanded `audit_enforce.py`:
+  - `python3 Tools/F35_EFM_Verify/audit_enforce.py` → **PASS** (13 files, 0 legacy refs, 0 hot-path allocs, 0 syntax bleed, 0 TODO/STUBs, M7 checks green)
+  - `python3 Tools/F35_EFM_Verify/audit_cockpit.py` → **PASS** (5/5 gates, 0 errors)
+  - `python3 Tools/F35_EFM_Verify/verify_envelope.py` → **PASS** (9/9 — Hover `185.0 kN`, Oleo `3.73G` / `0.490 m` / `0` bounces, `+7G` peak `7.26G`, AoA peak `48.2°`, M1.6 trim `1.98°`, `2000/2000` fuzz clean)
+
+### B. Completed Workbench 1.9.0.42 Asset Imports
+- **14 Textures (`.png` → `.edds`) imported** with Workbench-generated `.edds.meta` GUIDs under `Assets/Vehicles/F35B_DCS/Cockpit/Textures/`:
+  - Wired all 14 real `{GUID}` prefixes into the 6 textured `.emat` files in `Cockpit/Materials/` (`F35R_Cockpit_Composite`, `F35R_PCD_Bezel`, `F35R_PCD_Glass`, `F35R_Placards`, `F35R_RightPanel`, `F35R_StandbyDisplay`).
+  - Rebuilt stale `resourceDatabase.rdb` (previously had 0 `.edds` entries and null-GUID `.png` entries), fixing the `File not found` texture error.
+- **6 Cockpit Meshes (`.fbx` → `.xob`) built successfully** under `Assets/Vehicles/F35B_DCS/Cockpit/Meshes/`:
+  - `F35R_CanopyBow.xob` → `{C4220DF631159049}`
+  - `F35R_GlareShield.xob` → `{192A9E23879C482A}`
+  - `F35R_LeftPanel.xob` → `{F51972988CBA49C5}`
+  - `F35R_PCD_Assembly.xob` → `{DFEDF3B2B9F57F8F}`
+  - `F35R_RightPanel.xob` → `{7392FB44CC0F60CD}`
+  - `F35R_SeatControls.xob` → `{21507293364951A7}`
+  - Overwrote the 10 empty 15-byte placeholder `.emat` files generated in `Cockpit/Meshes/Data/` with our real textured `.emat` files from `Cockpit/Materials/` (preserving Workbench's valid `Meshes/Data/*.emat.meta` files).
+
+### C. Remaining Manual Workbench / In-Game Steps
+1. Optional cleanup: remove the 10 unreferenced 3-line stub `.emat.meta` files in `Cockpit/Materials/` (`{6B3B3C9200E00001..000A}`) to silence the orange `Could not load metafile` warnings.
+2. Refresh Resource Browser (`F5`) and compile scripts (`Shift + F7`) to confirm zero `F35EFM_*`/`F35R_*` errors.
+3. Attach/verify the 6 imported `.xob` meshes on `F35B_EFM.et` (keeping `COC_F35_FlightComponent` and `SCR_BaseHUDComponent` disabled).
+4. Run live in-game test (`F5` Play): 3D PCD/SFD, `Alt+C` clickable cockpit + `F10` hotspot markers, cold start (`BATT → IPP → ENG → CANOPY` + `BIT PASS`), audio/VFX, `Alt+P` PCD popup, `TSD` RWR/EOTS, STOVL hover/transition, and 2-step ejection.

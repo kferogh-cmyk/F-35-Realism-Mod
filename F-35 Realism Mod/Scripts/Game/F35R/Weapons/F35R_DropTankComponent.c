@@ -74,6 +74,19 @@ class F35R_DropTankComponent : ScriptComponent
 		float dt = m_fTransferAccum;
 		m_fTransferAccum = 0.0;
 
+		if (m_iTankMode != TANK_NONE && m_Efm)
+		{
+			float halfMass = GetTotalTankMassKg() * 0.5;
+			float halfCd = GetTotalTankDragCD0() * 0.5;
+			m_Efm.SetStoreAttached(2, true, halfMass, halfCd);
+			m_Efm.SetStoreAttached(8, true, halfMass, halfCd);
+		}
+		else if (m_Efm)
+		{
+			m_Efm.SetStoreAttached(2, false, 0.0, 0.0);
+			m_Efm.SetStoreAttached(8, false, 0.0, 0.0);
+		}
+
 		if (m_iTankMode == TANK_NONE || m_fExtFuelKg <= 0.01 || !m_Efm)
 			return;
 
@@ -125,6 +138,16 @@ class F35R_DropTankComponent : ScriptComponent
 
 		m_iTankMode = (m_iTankMode + 1) % 3;
 		m_fExtFuelKg = GetExternalMaxFuelKg();
+		bool mounted = m_iTankMode != TANK_NONE;
+		float hMass = 0.0;
+		float hCd = 0.0;
+		if (mounted)
+		{
+			hMass = GetTotalTankMassKg() * 0.5;
+			hCd = GetTotalTankDragCD0() * 0.5;
+		}
+		m_Efm.SetStoreAttached(2, mounted, hMass, hCd);
+		m_Efm.SetStoreAttached(8, mounted, hMass, hCd);
 		Replication.BumpMe();
 		OnTankStateChanged();
 	}
@@ -154,6 +177,11 @@ class F35R_DropTankComponent : ScriptComponent
 
 		m_iTankMode = TANK_NONE;
 		m_fExtFuelKg = 0.0;
+		if (m_Efm)
+		{
+			m_Efm.SetStoreAttached(2, false, 0.0, 0.0);
+			m_Efm.SetStoreAttached(8, false, 0.0, 0.0);
+		}
 		Replication.BumpMe();
 		OnTankStateChanged();
 	}

@@ -1,0 +1,66 @@
+MetaFileClass {
+ Name "{192A9E23879C482A}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/F35R_GlareShield.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{6B3F5D0EBC21E430}" {
+     SourceMaterial "F35R_Cockpit_Composite"
+     AssignedMaterial "{56521E917F21F1D2}.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBC21E45A}" {
+     SourceMaterial "F35R_Placards"
+     AssignedMaterial "{F2CA889D2AC62426}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/F35R_Placards.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBC21E457}" {
+     SourceMaterial "F35R_RotaryKnob"
+     AssignedMaterial "{E27486B04D0B6E77}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/F35R_RotaryKnob.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBC21E452}" {
+     SourceMaterial "Preview_Lever_EOTS"
+     AssignedMaterial "{80CE9C860BEDD56A}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_EOTS.emat"
+    }
+   }
+   MeshParams {
+    MeshParam F35R_GlareRot_Plate {
+    }
+    MeshParam F35R_GlareShield {
+    }
+    MeshParam F35R_Placard_Plate {
+    }
+    MeshParam F35R_ROT_PANEL_BRT {
+    }
+    MeshParam F35R_ROT_PANEL_BRT_Mark {
+    }
+    MeshParam F35R_ROT_PCD_BRT {
+    }
+    MeshParam F35R_ROT_PCD_BRT_Mark {
+    }
+   }
+   Common TXOCommonClass "{6B3F5D0EBC3A6FA0}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "5.2.3 LTS"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{6B3F5D0EBC3A6C9D}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{6B3F5D0EBC3A6CDB}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{6B3F5D0EBC3A6D06}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{6B3F5D0EBC3A6D37}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{6B3F5D0EBC3A6D69}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

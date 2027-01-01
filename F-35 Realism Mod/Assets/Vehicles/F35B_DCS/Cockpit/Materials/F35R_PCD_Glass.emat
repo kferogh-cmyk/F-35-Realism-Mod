@@ -1,8 +1,7 @@
 MatPBRBasicGlass {
  Color 0.14 0.22 0.24 1
- BCRMap "Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_PCD_Glass_BCR.edds"
  ZWrite 0
- Cull back
+ Cull ccw
  Sort translucent
  CastShadow 0
  ReceiveShadow 1
@@ -11,4 +10,5 @@ MatPBRBasicGlass {
  AlphaMul 0.18
  BlendMode AlphaBlend
  RoughnessScale 0.08
+ BCRMap "{D19C10243EEC21E9}Assets/Vehicles/F35B_DCS/Cockpit/Textures/F35R_PCD_Glass_BCR.edds"
 }

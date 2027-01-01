@@ -64,6 +64,12 @@ class F35EFM_Actuators
 	protected ref F35EFM_ActuatorChannel m_Nozzle;
 	protected ref F35EFM_ActuatorChannel m_LiftFanDoor;
 	protected ref F35EFM_ActuatorChannel m_LiftFanVane;
+	protected bool m_bHydBIsolated;
+
+	void SetHydBIsolated(bool isolated)
+	{
+		m_bHydBIsolated = isolated;
+	}
 
 	void F35EFM_Actuators()
 	{
@@ -90,7 +96,7 @@ class F35EFM_Actuators
 		m_RudL.Init(-30.0 * d2r, 30.0 * d2r, 90.0 * d2r, 1);
 		m_RudR.Init(-30.0 * d2r, 30.0 * d2r, 90.0 * d2r, 2);
 		m_Speedbrake.Init(0.0, 1.0, 0.85, 2);
-		m_Nozzle.Init(0.0, 95.0, 26.0, 0);
+		m_Nozzle.Init(0.0, 95.0, 38.0, 0); // 0 -> 95 deg in 2.5 s (published 3BSM slew)
 		m_LiftFanDoor.Init(0.0, 1.0, 0.45, 0);
 		m_LiftFanVane.Init(-15.0 * d2r, 22.0 * d2r, 55.0 * d2r, 0);
 	}
@@ -130,10 +136,12 @@ class F35EFM_Actuators
 		F35EFM_ActuatorState outState
 	)
 	{
-		// Dual hydraulic pressure driven by engine N2 and bus health
+		// Dual hydraulic pressure driven by engine N2, bus health, and cockpit HYD B ISOL switch
 		float pumpFactor = F35EFM_Math.Clamp01((engineN2Pct - 20.0) / 42.0);
 		float targetA = F35EFM_Math.Max(pumpFactor * dmg.m_fHydAHealth, 0.25 * dmg.m_fHydAHealth);
-		float targetB = F35EFM_Math.Max(pumpFactor * dmg.m_fHydBHealth, 0.25 * dmg.m_fHydBHealth);
+		float targetB = 0.0;
+		if (!m_bHydBIsolated)
+			targetB = F35EFM_Math.Max(pumpFactor * dmg.m_fHydBHealth, 0.25 * dmg.m_fHydBHealth);
 		outState.m_fHydAPressure01 = F35EFM_Math.Lerp(outState.m_fHydAPressure01, targetA, F35EFM_Math.Clamp01(dt * 3.0));
 		outState.m_fHydBPressure01 = F35EFM_Math.Lerp(outState.m_fHydBPressure01, targetB, F35EFM_Math.Clamp01(dt * 3.0));
 

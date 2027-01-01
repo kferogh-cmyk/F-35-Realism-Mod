@@ -53,6 +53,7 @@ class F35R_HmdsOverlay
 	protected bool m_bBuilt;
 	protected float m_fBlink;
 	protected int m_iDeclutterMode;
+	protected bool m_bDebugTelemetry;
 
 	//------------------------------------------------------------------------------------------------
 	void F35R_HmdsOverlay(IEntity owner, F35EFM_ControllerComponent efm, F35R_SystemsManagerComponent sys, F35R_ElectricalBusComponent bus)
@@ -73,6 +74,16 @@ class F35R_HmdsOverlay
 	void CycleDeclutter()
 	{
 		m_iDeclutterMode = (m_iDeclutterMode + 1) % 3;
+	}
+
+	void ToggleDebugTelemetry()
+	{
+		m_bDebugTelemetry = !m_bDebugTelemetry;
+	}
+
+	bool IsDebugTelemetry()
+	{
+		return m_bDebugTelemetry;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -470,6 +481,23 @@ class F35R_HmdsOverlay
 			if (Math.Mod(Math.AbsFloat(mark), 10.0) < 0.1)
 				tH = 12.0;
 			DrawLine(tx, tapeY, tx, tapeY - tH, C_GREEN, 1.8);
+		}
+
+		// 5. DCS-style software cockpit cursor reticle (guaranteed visible even if OS cursor is hidden)
+		if (m_Click && m_Click.IsCursorMode())
+		{
+			int mx;
+			int my;
+			WidgetManager.GetMousePos(mx, my);
+			int curCol = C_CYAN;
+			if (m_Click.IsHoveringInteractable())
+				curCol = C_GREEN;
+			float fx = mx;
+			float fy = my;
+			DrawLine(fx - 12.0, fy, fx - 4.0, fy, curCol, 2.2);
+			DrawLine(fx + 4.0, fy, fx + 12.0, fy, curCol, 2.2);
+			DrawLine(fx, fy - 12.0, fx, fy - 4.0, curCol, 2.2);
+			DrawLine(fx, fy + 4.0, fx, fy + 12.0, curCol, 2.2);
 		}
 
 		EndCanvas();

@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B46532DDD40B8A45}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_ECS_OBOGS.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

@@ -55,6 +55,11 @@ class F35R_ClickableCockpit
 		return m_iHoverHotspot;
 	}
 
+	bool IsHoveringInteractable()
+	{
+		return (m_iHoverHotspot >= 0 || m_bHoverPcd3D);
+	}
+
 	string GetHoverTooltip()
 	{
 		return m_sHoverTooltip;
@@ -188,6 +193,7 @@ class F35R_ClickableCockpit
 
 		// Interactive cursor context (Pri 60, Overlay | CursorVisible)
 		im.ActivateContext("F35R_CockpitCursorContext");
+		WidgetManager.SetCursor(0);
 
 		int mx;
 		int my;

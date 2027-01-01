@@ -26,6 +26,10 @@ class F35R_ElectricalBusComponent : ScriptComponent
 	protected RplComponent m_Rpl;
 	protected float m_fBootProgress01;
 	protected bool m_bPrevAvionics;
+	protected float m_fBatteryAh = 38.0;       // 38 Ah Li-ion main battery
+	protected float m_fTotalLoadAmps;
+	protected float m_fGenLoadPct;
+	protected int m_iBitStage;                 // 0=OFF, 1=PWR, 2=FLCS, 3=AVIONICS, 4=PASS
 
 	override void OnPostInit(IEntity owner)
 	{
@@ -54,11 +58,72 @@ class F35R_ElectricalBusComponent : ScriptComponent
 	{
 		float dt = Math.Clamp(timeSlice, 0.0, 0.1);
 		bool avail = IsAvionicsPowered();
-		if (avail)
-			m_fBootProgress01 = Math.Clamp(m_fBootProgress01 + dt / 1.4, 0.0, 1.0);
+
+		// Subsystem amp load model (baseline 28V avionics + radar/EOTS/flight controls)
+		float amps = 0.0;
+		if (m_bBatteryOn)
+			amps = 18.0;
+		if (m_bMainGenOnline)
+			amps += 145.0;
+		else if (m_bIppGenOnline)
+			amps += 78.0;
+		m_fTotalLoadAmps = amps;
+
+		if (m_bMainGenOnline)
+		{
+			m_fGenLoadPct = Math.Clamp(amps / 280.0 * 100.0, 0.0, 100.0);
+			m_fBatteryAh = Math.Min(38.0, m_fBatteryAh + 0.012 * dt);
+		}
+		else if (m_bIppGenOnline)
+		{
+			m_fGenLoadPct = Math.Clamp(amps / 140.0 * 100.0, 0.0, 100.0);
+			m_fBatteryAh = Math.Min(38.0, m_fBatteryAh + 0.005 * dt);
+		}
+		else if (m_bBatteryOn)
+		{
+			m_fGenLoadPct = 0.0;
+			m_fBatteryAh = Math.Max(0.0, m_fBatteryAh - (amps / 3600.0) * dt * 2.0);
+			if (m_fBatteryAh <= 0.05)
+				m_bBatteryOn = false;
+		}
 		else
+		{
+			m_fGenLoadPct = 0.0;
+		}
+
+		// Multi-stage FLCS / avionics cold-start BIT
+		if (avail)
+		{
+			m_fBootProgress01 = Math.Clamp(m_fBootProgress01 + dt / 2.4, 0.0, 1.0);
+			if (m_fBootProgress01 < 0.30)
+				m_iBitStage = 1;
+			else if (m_fBootProgress01 < 0.65)
+				m_iBitStage = 2;
+			else if (m_fBootProgress01 < 0.99)
+				m_iBitStage = 3;
+			else
+				m_iBitStage = 4;
+		}
+		else
+		{
 			m_fBootProgress01 = 0.0;
+			m_iBitStage = 0;
+		}
 		m_bPrevAvionics = avail;
+	}
+
+	void RequestSetBatteryOn(bool on)
+	{
+		if (!m_Rpl || m_Rpl.IsMaster())
+			SetBatteryOnServer(on);
+		else
+			Rpc(RpcAsk_SetBatteryOn, on);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_SetBatteryOn(bool on)
+	{
+		SetBatteryOnServer(on);
 	}
 
 	void SetBatteryOnServer(bool on)
@@ -131,8 +196,53 @@ class F35R_ElectricalBusComponent : ScriptComponent
 		if (m_bIppGenOnline)
 			return 27.8;
 		if (m_bBatteryOn)
-			return 24.6;
+			return 22.0 + 3.4 * (m_fBatteryAh / 38.0);
 		return 0.0;
+	}
+
+	float GetBatteryAh()
+	{
+		return m_fBatteryAh;
+	}
+
+	float GetTotalLoadAmps()
+	{
+		return m_fTotalLoadAmps;
+	}
+
+	float GetGenLoadPct()
+	{
+		return m_fGenLoadPct;
+	}
+
+	int GetBitStage()
+	{
+		return m_iBitStage;
+	}
+
+	string GetBitStatusLabel()
+	{
+		if (m_iBitStage == 1) return "BIT PWR";
+		if (m_iBitStage == 2) return "BIT FLCS";
+		if (m_iBitStage == 3) return "BIT AVION";
+		if (m_iBitStage == 4) return "BIT PASS";
+		return "BIT OFF";
+	}
+
+	// Dual-half PCD power & emergency SFD fallback
+	bool IsLeftPcdPowered()
+	{
+		return m_bBatteryOn || m_bIppGenOnline || m_bMainGenOnline;
+	}
+
+	bool IsRightPcdPowered()
+	{
+		return m_bIppGenOnline || m_bMainGenOnline;
+	}
+
+	bool IsSfdBackupActive()
+	{
+		return m_bBatteryOn && !m_bIppGenOnline && !m_bMainGenOnline;
 	}
 
 	float GetBusVoltage270V()

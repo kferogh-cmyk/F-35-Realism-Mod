@@ -50,8 +50,14 @@ class F35R_SystemsManagerComponent : ScriptComponent
 	protected F35R_ElectricalBusComponent m_Bus;
 	protected COC_F35_FlightComponent m_LegacyBridge;
 	protected F35R_DropTankComponent m_Tanks;
+	protected F35R_EotsLaserComponent m_Eots;
 	protected SoundComponent m_Sound;
 	protected RplComponent m_Rpl;
+	protected bool m_bPrevDebugKey;
+	protected bool m_bPrevCycleTankKey;
+	protected bool m_bPrevJettTankKey;
+	protected bool m_bPrevEotsPalKey;
+	protected bool m_bPrevSelfLaseKey;
 
 	// Cockpit subsystem state
 	protected bool m_bIppOn;
@@ -63,6 +69,8 @@ class F35R_SystemsManagerComponent : ScriptComponent
 	protected bool m_bExtLightsOn;
 	protected bool m_bEngGuardOpen;
 	protected bool m_bArmGuardOpen;
+	protected bool m_bEjectArmed;
+	protected bool m_bCanopyJettisoned;
 	protected float m_fBingoKg = 1000.0;
 	protected float m_fPcdBright01 = 1.0;
 	protected float m_fPanelBright01 = 0.8;
@@ -89,6 +97,7 @@ class F35R_SystemsManagerComponent : ScriptComponent
 		m_Bus = F35R_ElectricalBusComponent.Cast(owner.FindComponent(F35R_ElectricalBusComponent));
 		m_LegacyBridge = COC_F35_FlightComponent.Cast(owner.FindComponent(COC_F35_FlightComponent));
 		m_Tanks = F35R_DropTankComponent.Cast(owner.FindComponent(F35R_DropTankComponent));
+		m_Eots = F35R_EotsLaserComponent.Cast(owner.FindComponent(F35R_EotsLaserComponent));
 		m_Sound = SoundComponent.Cast(owner.FindComponent(SoundComponent));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
 
@@ -198,6 +207,9 @@ class F35R_SystemsManagerComponent : ScriptComponent
 				m_Efm.DumpFuelKg(11.5 * dt);
 		}
 
+		// 3.5. Wire HYD B isolation switch directly into EFM actuators
+		m_Efm.SetHydBIsolated(HasSysFlag(SYS_HYD_B_ISOL));
+
 		// 4. Evaluate live ICAWS cautions & warnings
 		EvaluateCautions(tel);
 
@@ -223,6 +235,8 @@ class F35R_SystemsManagerComponent : ScriptComponent
 		if (System.IsConsoleApp())
 			return;
 
+		PollPilotHotkeys();
+
 		int hoverId = -1;
 		if (m_Click)
 		{
@@ -239,6 +253,43 @@ class F35R_SystemsManagerComponent : ScriptComponent
 			m_Hmds.Update(dt);
 		if (m_Tactile)
 			m_Tactile.Update(dt);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void PollPilotHotkeys()
+	{
+		if (System.IsConsoleApp() || !m_Efm || !m_Efm.IsLocalPlayerPilot())
+			return;
+		InputManager im = GetGame().GetInputManager();
+		if (!im)
+			return;
+
+		im.ActivateContext("F35R_DebugContext");
+		im.ActivateContext("F35_PilotCockpitContext");
+		bool dbgKey = im.GetActionValue("F35_ToggleDebugTelemetry") > 0.5;
+		if (dbgKey && !m_bPrevDebugKey && m_Hmds)
+			m_Hmds.ToggleDebugTelemetry();
+		m_bPrevDebugKey = dbgKey;
+
+		bool ctKey = im.GetActionValue("F35R_CycleDropTanks") > 0.5;
+		if (ctKey && !m_bPrevCycleTankKey && m_Tanks)
+			m_Tanks.RequestCycleTankMode();
+		m_bPrevCycleTankKey = ctKey;
+
+		bool jtKey = im.GetActionValue("F35R_JettisonDropTanks") > 0.5;
+		if (jtKey && !m_bPrevJettTankKey && m_Tanks)
+			m_Tanks.RequestJettisonTanks();
+		m_bPrevJettTankKey = jtKey;
+
+		bool epKey = im.GetActionValue("F35R_CycleEotsPalette") > 0.5;
+		if (epKey && !m_bPrevEotsPalKey && m_Eots)
+			m_Eots.CycleThermalPalette();
+		m_bPrevEotsPalKey = epKey;
+
+		bool slKey = im.GetActionValue("F35R_ToggleSelfLase") > 0.5;
+		if (slKey && !m_bPrevSelfLaseKey)
+			RequestToggleSysFlag(SYS_EOTS_LASE);
+		m_bPrevSelfLaseKey = slKey;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -294,6 +345,92 @@ class F35R_SystemsManagerComponent : ScriptComponent
 		m_sPrimaryAlert = txt;
 	}
 
+	// Server-authoritative switch command RPC (codes: 1=BATT, 2=IPP, 3=ENG, 4=CANOPY, 5=PARK, 6=LIGHTS, 7=ARM, 8=BAYS, 9=GEAR, 10=STOVL, 11=HYD_B_ISOL, 12=FUEL_DUMP)
+	void RequestSwitchCmd(int cmdCode, bool state)
+	{
+		if (!m_Rpl || m_Rpl.IsMaster())
+			ApplySwitchCmdServer(cmdCode, state);
+		else
+			Rpc(RpcAsk_SwitchCmd, cmdCode, state);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_SwitchCmd(int cmdCode, bool state)
+	{
+		ApplySwitchCmdServer(cmdCode, state);
+	}
+
+	protected void ApplySwitchCmdServer(int cmdCode, bool state)
+	{
+		if (!m_Efm)
+			return;
+		F35EFM_TelemetryState tel = m_Efm.GetTelemetry();
+		if (cmdCode == 1 && m_Bus)
+		{
+			m_Bus.SetBatteryOnServer(state);
+		}
+		else if (cmdCode == 2)
+		{
+			if (m_Bus && m_Bus.IsBatteryOn())
+				m_bIppOn = state;
+			else
+				m_bIppOn = false;
+		}
+		else if (cmdCode == 3)
+		{
+			if (!state || !m_Efm.IsStarterInhibited() || !tel || !tel.m_bWeightOnWheels)
+				m_Efm.SetEngineStart(state);
+		}
+		else if (cmdCode == 4)
+		{
+			m_bCanopyOpenCmd = state;
+		}
+		else if (cmdCode == 5)
+		{
+			m_Efm.SetParkingBrake(state);
+		}
+		else if (cmdCode == 6)
+		{
+			m_bExtLightsOn = state;
+		}
+		else if (cmdCode == 7)
+		{
+			if (state && tel && tel.m_bWeightOnWheels)
+				m_bMasterArmCmd = false;
+			else
+				m_bMasterArmCmd = state;
+		}
+		else if (cmdCode == 8)
+		{
+			m_bWeaponBaysOpen = state;
+		}
+		else if (cmdCode == 9)
+		{
+			if (state || !tel || !tel.m_bWeightOnWheels)
+				m_Efm.SetGearDown(state);
+		}
+		else if (cmdCode == 10)
+		{
+			m_Efm.SetStovlMode(state);
+		}
+		else if (cmdCode == 11)
+		{
+			if (state)
+				m_iSysFlags = m_iSysFlags | SYS_HYD_B_ISOL;
+			else
+				m_iSysFlags = m_iSysFlags & ~SYS_HYD_B_ISOL;
+		}
+		else if (cmdCode == 12)
+		{
+			if (state)
+				m_iSysFlags = m_iSysFlags | SYS_FUEL_DUMP;
+			else
+				m_iSysFlags = m_iSysFlags & ~SYS_FUEL_DUMP;
+		}
+		if (m_Rpl && m_Rpl.IsMaster())
+			Replication.BumpMe();
+	}
+
 	//------------------------------------------------------------------------------------------------
 	void ActivateHotspot(int id, bool rightClick)
 	{
@@ -306,7 +443,7 @@ class F35R_SystemsManagerComponent : ScriptComponent
 			if (m_Bus)
 			{
 				bool next = !m_Bus.IsBatteryOn();
-				m_Bus.SetBatteryOnServer(next);
+				RequestSwitchCmd(1, next);
 				PlayEvent(next, "SOUND_COC_F35_VO_BATTON", "SOUND_COC_F35_SW_TOGGLE");
 				if (next)
 					PlaySoundRaw("SOUND_COC_F35_DISPLAYS_BOOT");
@@ -316,8 +453,9 @@ class F35R_SystemsManagerComponent : ScriptComponent
 		{
 			if (m_Bus && m_Bus.IsBatteryOn())
 			{
-				m_bIppOn = !m_bIppOn;
-				PlayEvent(m_bIppOn, "SOUND_COC_F35_VO_IPPSTART", "SOUND_COC_F35_IPP_STOP");
+				bool nextIpp = !m_bIppOn;
+				RequestSwitchCmd(2, nextIpp);
+				PlayEvent(nextIpp, "SOUND_COC_F35_VO_IPPSTART", "SOUND_COC_F35_IPP_STOP");
 			}
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_ENG)
@@ -334,22 +472,23 @@ class F35R_SystemsManagerComponent : ScriptComponent
 				PlaySoundRaw("SOUND_COC_F35_MASTERCAUTION");
 				return;
 			}
-			m_Efm.SetEngineStart(nextEng);
+			RequestSwitchCmd(3, nextEng);
 			PlayEvent(nextEng, "SOUND_COC_F35_VO_ENGSTART", "SOUND_COC_F35_VO_ENGSHUT");
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_CANOPY)
 		{
-			m_bCanopyOpenCmd = !m_bCanopyOpenCmd;
-			PlayEvent(m_bCanopyOpenCmd, "SOUND_COC_F35_CANOPY_OPEN", "SOUND_COC_F35_CANOPY_CLOSE");
+			bool nextCan = !m_bCanopyOpenCmd;
+			RequestSwitchCmd(4, nextCan);
+			PlayEvent(nextCan, "SOUND_COC_F35_CANOPY_OPEN", "SOUND_COC_F35_CANOPY_CLOSE");
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_PARKBRAKE)
 		{
-			m_Efm.SetParkingBrake(!m_Efm.IsParkingBrakeOn());
+			RequestSwitchCmd(5, !m_Efm.IsParkingBrakeOn());
 			PlaySwitchClickSound();
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_LIGHTS)
 		{
-			m_bExtLightsOn = !m_bExtLightsOn;
+			RequestSwitchCmd(6, !m_bExtLightsOn);
 			PlaySwitchClickSound();
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_MASTER_ARM)
@@ -360,11 +499,13 @@ class F35R_SystemsManagerComponent : ScriptComponent
 				PlaySoundRaw("SOUND_COC_F35_SW_GUARD");
 				return;
 			}
-			ToggleMasterArm();
+			RequestSwitchCmd(7, !m_bMasterArmCmd);
+			PlaySwitchClickSound();
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_STOVL)
 		{
-			ToggleStovlMode();
+			RequestSwitchCmd(10, !m_Efm.IsStovlModeCmd());
+			PlaySwitchClickSound();
 		}
 		else if (id == F35R_CockpitHotspots.ID_SW_GEAR)
 		{
@@ -374,7 +515,7 @@ class F35R_SystemsManagerComponent : ScriptComponent
 				PlaySoundRaw("SOUND_COC_F35_MASTERCAUTION");
 				return;
 			}
-			m_Efm.SetGearDown(nextDown);
+			RequestSwitchCmd(9, nextDown);
 			PlayEvent(nextDown, "SOUND_COC_F35_GEAR_DOWN", "SOUND_COC_F35_GEAR_UP");
 		}
 		else if (id >= F35R_CockpitHotspots.ID_SW_GEN_AUX && id <= F35R_CockpitHotspots.ID_SW_CAUT_ACK)
@@ -406,8 +547,62 @@ class F35R_SystemsManagerComponent : ScriptComponent
 		}
 		else if (id == F35R_CockpitHotspots.ID_HANDLE_EJECT)
 		{
-			PlaySoundRaw("SOUND_COC_F35_EJECT");
+			if (!m_bEjectArmed)
+			{
+				m_bEjectArmed = true;
+				PlaySoundRaw("SOUND_COC_F35_SW_GUARD");
+				return;
+			}
+			RequestExecuteEjection();
 		}
+	}
+
+	void RequestExecuteEjection()
+	{
+		if (!m_Rpl || m_Rpl.IsMaster())
+			ExecuteEjectionServer();
+		else
+			Rpc(RpcAsk_ExecuteEjection);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_ExecuteEjection()
+	{
+		ExecuteEjectionServer();
+	}
+
+	protected void ExecuteEjectionServer()
+	{
+		if (!m_Efm)
+			return;
+		m_bEjectArmed = false;
+		m_bCanopyJettisoned = true;
+		m_bCanopyOpenCmd = true;
+		m_fCanopyPos01 = 1.0;
+		PlaySoundRaw("SOUND_COC_F35_EJECT");
+
+		IEntity pilot = m_Efm.GetPilotEntity();
+		IEntity owner = GetOwner();
+		if (pilot && owner)
+		{
+			ChimeraCharacter ch = ChimeraCharacter.Cast(pilot);
+			if (ch)
+			{
+				CompartmentAccessComponent compAcc = ch.GetCompartmentAccessComponent();
+				if (compAcc)
+					compAcc.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.LEAVE_OPEN, false);
+			}
+			vector ejectPos = owner.CoordToParent(Vector(0.0, 3.8, 4.2));
+			pilot.SetOrigin(ejectPos);
+			Physics pPhys = pilot.GetPhysics();
+			if (pPhys && pPhys.IsDynamic())
+			{
+				vector upImpulse = owner.VectorToParent(Vector(0.0, 22.0, -2.0)) * pPhys.GetMass();
+				pPhys.ApplyImpulse(upImpulse);
+			}
+		}
+		if (m_Rpl && m_Rpl.IsMaster())
+			Replication.BumpMe();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -607,8 +802,18 @@ class F35R_SystemsManagerComponent : ScriptComponent
 
 	protected void PlaySoundRaw(string ev)
 	{
-		if (m_Sound && ev != "")
-			m_Sound.SoundEvent(ev);
+		if (System.IsConsoleApp() || !m_Sound || ev == "")
+			return;
+		if (m_fVolume01 <= 0.01)
+			return;
+		FWS_Volume.Set(m_fVolume01);
+		SignalsManagerComponent sig = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sig)
+		{
+			int volSig = sig.AddOrFindSignal("efm_audio_vol");
+			sig.SetSignalValue(volSig, m_fVolume01);
+		}
+		m_Sound.SoundEvent(ev);
 	}
 
 	bool IsIppOn() { return m_bIppOn; }
@@ -629,9 +834,19 @@ class F35R_SystemsManagerComponent : ScriptComponent
 	string GetPrimaryAlertText() { return m_sPrimaryAlert; }
 	float GetObogsPct()
 	{
-		if (HasSysFlag(SYS_ECS_OBOGS))
-			return 94.0;
-		return 35.0;
+		if (!HasSysFlag(SYS_ECS_OBOGS))
+			return 28.0;
+		if (m_Efm)
+		{
+			F35EFM_TelemetryState t = m_Efm.GetTelemetry();
+			if (t)
+			{
+				// ECS bleed air pressure scales with engine N2 core speed
+				float bleed = Math.Clamp((t.m_fN2Pct - 35.0) / 35.0, 0.0, 1.0);
+				return 35.0 + 61.0 * bleed;
+			}
+		}
+		return 94.0;
 	}
 	float GetPcdBrightness() { return m_fPcdBright01; }
 	F35R_TouchscreenPCD GetLocalPcd() { return m_Pcd; }

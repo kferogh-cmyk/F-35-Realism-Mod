@@ -1,0 +1,150 @@
+MetaFileClass {
+ Name "{F51972988CBA49C5}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/F35R_LeftPanel.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{6B3F5D0EBE7F4971}" {
+     SourceMaterial "F35R_Cockpit_Composite"
+     AssignedMaterial "{56521E917F21F1D2}.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F4990}" {
+     SourceMaterial "F35R_GuardRed"
+     AssignedMaterial "{5451F6268513789D}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/F35R_GuardRed.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49AC}" {
+     SourceMaterial "Preview_SwitchChrome"
+     AssignedMaterial "{758C5F6A210C4E41}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_SwitchChrome.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49A6}" {
+     SourceMaterial "Preview_LedGreen"
+     AssignedMaterial "{92C80E3722228A7B}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_LedGreen.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49A5}" {
+     SourceMaterial "Preview_LedAmber"
+     AssignedMaterial "{5690CA9870234D37}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_LedAmber.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49BE}" {
+     SourceMaterial "Preview_Lever_GEN_AUX"
+     AssignedMaterial "{C70E1F6289C0F2EB}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_GEN_AUX.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49B9}" {
+     SourceMaterial "Preview_Lever_RADAR"
+     AssignedMaterial "{2DCB2EFDFF807B02}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_RADAR.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49B7}" {
+     SourceMaterial "Preview_Lever_FUEL_DUMP"
+     AssignedMaterial "{A42F9741B725C9BF}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_FUEL_DUMP.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49B3}" {
+     SourceMaterial "Preview_Lever_HYD_ISOL"
+     AssignedMaterial "{A3B40EC50A4EEFEC}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_HYD_ISOL.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49B1}" {
+     SourceMaterial "Preview_Lever_EOTS"
+     AssignedMaterial "{80CE9C860BEDD56A}.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49CB}" {
+     SourceMaterial "Preview_Lever_RWR"
+     AssignedMaterial "{B50A7501CC1B44C3}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_RWR.emat"
+    }
+    MaterialAssignClass "{6B3F5D0EBE7F49C7}" {
+     SourceMaterial "Preview_Lever_CAUT_ACK"
+     AssignedMaterial "{02A511DDE9E2B06A}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/Preview_Lever_CAUT_ACK.emat"
+    }
+   }
+   MeshParams {
+    MeshParam F35R_GearSubPanel_Base {
+    }
+    MeshParam F35R_Guard_ENG_START {
+    }
+    MeshParam F35R_LeftPanel_Base {
+    }
+    MeshParam F35R_STOVL_Plate {
+    }
+    MeshParam F35R_SW_Collar_BATT {
+    }
+    MeshParam F35R_SW_Collar_CANOPY {
+    }
+    MeshParam F35R_SW_Collar_ENG_START {
+    }
+    MeshParam F35R_SW_Collar_GEAR {
+    }
+    MeshParam F35R_SW_Collar_IPP {
+    }
+    MeshParam F35R_SW_Collar_LADDER {
+    }
+    MeshParam F35R_SW_Collar_LIGHTS {
+    }
+    MeshParam F35R_SW_Collar_MASTER_ARM {
+    }
+    MeshParam F35R_SW_Collar_STOVL {
+    }
+    MeshParam F35R_SW_GearWheel {
+    }
+    MeshParam F35R_SW_GearWheelHub {
+    }
+    MeshParam F35R_SW_LED_BATT {
+    }
+    MeshParam F35R_SW_LED_CANOPY {
+    }
+    MeshParam F35R_SW_LED_ENG_START {
+    }
+    MeshParam F35R_SW_LED_GEAR {
+    }
+    MeshParam F35R_SW_LED_IPP {
+    }
+    MeshParam F35R_SW_LED_LADDER {
+    }
+    MeshParam F35R_SW_LED_LIGHTS {
+    }
+    MeshParam F35R_SW_LED_MASTER_ARM {
+    }
+    MeshParam F35R_SW_LED_STOVL {
+    }
+    MeshParam F35R_SW_Lever_BATT {
+    }
+    MeshParam F35R_SW_Lever_CANOPY {
+    }
+    MeshParam F35R_SW_Lever_ENG_START {
+    }
+    MeshParam F35R_SW_Lever_GEAR {
+    }
+    MeshParam F35R_SW_Lever_IPP {
+    }
+    MeshParam F35R_SW_Lever_LADDER {
+    }
+    MeshParam F35R_SW_Lever_LIGHTS {
+    }
+    MeshParam F35R_SW_Lever_MASTER_ARM {
+    }
+    MeshParam F35R_SW_Lever_STOVL {
+    }
+   }
+   Common TXOCommonClass "{6B3F5D0EBE76A846}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "5.2.3 LTS"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{6B3F5D0EBE76A90F}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{6B3F5D0EBE76A949}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{6B3F5D0EBE76A962}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{6B3F5D0EBE76A99A}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{6B3F5D0EBE76A9B9}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

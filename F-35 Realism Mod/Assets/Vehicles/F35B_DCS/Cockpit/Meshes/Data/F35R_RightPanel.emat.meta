@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{4DF9F25B58726DBD}Assets/Vehicles/F35B_DCS/Cockpit/Meshes/Data/F35R_RightPanel.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

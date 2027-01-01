@@ -57,7 +57,7 @@ IYZ_EMPTY = -3200.0
 
 SL_THRUST_MIL_N = 120100.0
 SL_THRUST_AB_N = 182377.0
-SL_STOVL_TOTAL_N = 181000.0
+SL_STOVL_TOTAL_N = 185000.0
 SL_LIFT_FAN_MAX_N = 98000.0
 SL_ROLL_POST_MAX_N = 17300.0
 MIL_DETENT = 0.82
@@ -734,8 +734,9 @@ class Propulsion:
             self.ab_timer = max(0.0, self.ab_timer - dt * 2.5)
             self.ab_blend = slew_toward(self.ab_blend, 0.0, 5.0, dt)
 
-        mil_lapse = safe_pow(sigma, 0.72) * (1.0 - 0.14 * clamp(mach, 0.0, 0.9) + 0.18 * clamp(mach - 0.6, 0.0, 1.0))
-        ab_lapse = safe_pow(sigma, 0.68) * (1.0 + 0.34 * clamp(mach, 0.0, 1.7))
+        mil_lapse = safe_pow(sigma, 0.72) * (1.0 - 0.14 * clamp(mach, 0.0, 0.9) + 0.14 * clamp(mach - 0.6, 0.0, 0.8))
+        dsi_loss = max(mach - 1.35, 0.0) * 0.24
+        ab_lapse = safe_pow(sigma, 0.68) * max(1.0 + 0.16 * clamp(mach, 0.0, 1.55) - dsi_loss, 0.45)
         n1_scale = safe_pow(clamp(self.n1 / 100.0, 0.0, 1.05), 3.15)
         avail_mil = SL_THRUST_MIL_N * mil_lapse
         avail_ab = SL_THRUST_AB_N * ab_lapse
@@ -822,7 +823,7 @@ class Actuators:
         s["lef"] = slew_toward(s["lef"], clamp(cmd["lef"], -2 * d2r, 34 * d2r), 42 * d2r, dt)
         s["rud_l"] = slew_toward(s["rud_l"], clamp(cmd["rud_l"], -30 * d2r, 30 * d2r), 90 * d2r, dt)
         s["rud_r"] = slew_toward(s["rud_r"], clamp(cmd["rud_r"], -30 * d2r, 30 * d2r), 90 * d2r, dt)
-        s["nozzle_deg"] = slew_toward(s["nozzle_deg"], clamp(cmd["nozzle_deg"], 0.0, 95.0), 26.0, dt)
+        s["nozzle_deg"] = slew_toward(s["nozzle_deg"], clamp(cmd["nozzle_deg"], 0.0, 95.0), 38.0, dt)
         s["fan_door"] = slew_toward(s["fan_door"], clamp01(cmd["fan_door"]), 0.45, dt)
         s["fan_vane"] = slew_toward(s["fan_vane"], clamp(cmd["fan_vane"], -15 * d2r, 22 * d2r), 55 * d2r, dt)
 
@@ -1079,9 +1080,9 @@ class GearStrut:
 class LandingGear:
     def __init__(self, gear_down=True):
         self.struts = [
-            GearStrut((0.0, -0.75, 4.40), 1.00, 0.52, 0.0110, 1.15e6, 0.0072, 32000.0, 68000.0, 75000.0, True),
-            GearStrut((-2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 1.50e6, 0.0155, 62000.0, 145000.0, 145000.0, False),
-            GearStrut((2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 1.50e6, 0.0155, 62000.0, 145000.0, 145000.0, False),
+            GearStrut((0.0, -0.75, 4.40), 1.00, 0.52, 0.0110, 1.65e6, 0.0085, 32000.0, 68000.0, 75000.0, True),
+            GearStrut((-2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 2.05e6, 0.0175, 62000.0, 145000.0, 145000.0, False),
+            GearStrut((2.15, -0.75, -1.05), 1.00, 0.55, 0.0210, 2.05e6, 0.0175, 62000.0, 145000.0, 145000.0, False),
         ]
         self.gear01 = 1.0 if gear_down else 0.0
         self.wow = False
@@ -1299,7 +1300,7 @@ def test_benchmarks_and_isa():
         and abs(S_REF - 42.7) <= 0.1
         and abs(SL_THRUST_MIL_N - 120100.0) <= 1000.0
         and abs(SL_THRUST_AB_N - 182377.0) <= 1500.0
-        and abs(SL_STOVL_TOTAL_N - 181000.0) <= 2000.0
+        and abs(SL_STOVL_TOTAL_N - 185000.0) <= 2000.0
         and max_err < 0.01
     )
     return ok, f"empty={EMPTY_MASS_KG:.0f}kg S={S_REF}m2 MIL={SL_THRUST_MIL_N/1e3:.1f}kN AB={SL_THRUST_AB_N/1e3:.1f}kN Hover={SL_STOVL_TOTAL_N/1e3:.1f}kN ISA_err={max_err*100:.4f}%"

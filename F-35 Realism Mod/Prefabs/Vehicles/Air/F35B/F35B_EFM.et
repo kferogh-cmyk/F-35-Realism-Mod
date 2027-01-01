@@ -17,7 +17,7 @@ Vehicle : "{6C7168313CB1C871}Prefabs/Vehicles/COC_F35B/COC_F35B_CAS.et" {
    m_bStartEngineRunning 0
    m_bSpawnGearDown 1
    m_bSpawnParkingBrake 1
-   m_fInitialFuelKg 4200
+   m_fInitialFuelKg 2600
    m_fTurbulenceIntensity 0
   }
   F35EFM_AnimationBridgeComponent "{6B3B3C924F39EF02}" {
